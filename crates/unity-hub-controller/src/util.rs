@@ -212,7 +212,7 @@ pub fn opener_commands(url: &str) -> Result<Vec<OpenerCommand>, String> {
 
     #[cfg(target_os = "windows")]
     {
-        return Ok(vec![OpenerCommand {
+        Ok(vec![OpenerCommand {
             program: "cmd",
             args: vec![
                 "/C".to_string(),
@@ -220,15 +220,15 @@ pub fn opener_commands(url: &str) -> Result<Vec<OpenerCommand>, String> {
                 String::new(),
                 url.to_string(),
             ],
-        }]);
+        }])
     }
 
     #[cfg(target_os = "macos")]
     {
-        return Ok(vec![OpenerCommand {
+        Ok(vec![OpenerCommand {
             program: "open",
             args: vec![url.to_string()],
-        }]);
+        }])
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
