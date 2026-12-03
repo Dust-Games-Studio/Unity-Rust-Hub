@@ -8367,7 +8367,11 @@ mod tests {
     fn startable_cli() -> PathBuf {
         #[cfg(windows)]
         {
-            PathBuf::from("cmd.exe")
+            // The adapter's resolve step requires an existing file, and a bare
+            // `cmd.exe` is not a path. COMSPEC is the absolute cmd.exe path.
+            std::env::var_os("COMSPEC")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\cmd.exe"))
         }
         #[cfg(not(windows))]
         {
