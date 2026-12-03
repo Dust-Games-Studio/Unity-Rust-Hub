@@ -3,10 +3,10 @@
 Investigation of the Unity CLI `1.0.0` command surface against the app's current
 coverage, with a proposed catalogue of extensions, tools, and follow-ups.
 
-> Re-verified against CLI `1.0.1` on 2026-11-17. 1.0.1 adds `commands[].path`, and
-> the ignored live suite now asserts the adapter's command surface with it. The
-> 1.0.0 upgrade notes and their remaining open items are in
-> [`../unity-cli-1.0.1-upgrade.md`](../unity-cli-1.0.1-upgrade.md).
+> Re-verified against CLI `1.2.0` on 2026-12-03. 1.2.0 adds
+> `commands[].schemaVersion`, `choices`, and `required`; the ignored live suite
+> now asserts the schema major. The 1.2.0 upgrade notes and their deferred items
+> are in [`../unity-cli-1.2.0-upgrade.md`](../unity-cli-1.2.0-upgrade.md).
 
 The app today exposes five pages — Overview, Editors, Projects, Changelog, Settings —
 and deliberately treats the CLI as the source of truth for every mutation. Most of the

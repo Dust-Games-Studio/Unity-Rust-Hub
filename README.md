@@ -12,7 +12,7 @@ No webview, no Node toolchain, no HTML/JS layer. The release build is a single R
 binary that renders through iced's `wgpu` backend, with iced's `tiny-skia` software
 renderer kept as an automatic fallback when no usable GPU adapter is available.
 
-The Unity CLI is at `1.0.1` (stable). This app is built against its JSON envelope and
+The Unity CLI is at `1.2.0` (stable). This app is built against its JSON envelope and
 treats the CLI as the source of truth for every mutation.
 
 ## Download
@@ -449,7 +449,7 @@ CLI beta.15 removed the `list` subcommands and deprecated a few flags, so the ad
 uses the current spellings: `unity projects --all`, `unity modules <version>`,
 `unity releases --offset`, and `unity install-modules --editor-version`.
 
-The adapter is aligned to CLI 1.0.1, with the 1.1.0 exit-code changes below:
+The adapter is aligned to CLI 1.2.0, with the 1.1.0 and 1.2.0 exit-code changes below:
 
 - Exit code `17` (`UNAVAILABLE`) is mapped and retryable. Exit `18` is the CLI's
   dialog signal (`AWAITING_INPUT`, `EDITOR_BLOCKED_BY_DIALOG`, or
@@ -466,6 +466,16 @@ The adapter is aligned to CLI 1.0.1, with the 1.1.0 exit-code changes below:
 - `unity close` / `unity projects close` and `unity command` now report a
   dialog-blocked Editor as exit `18`. The app does not call those commands yet;
   when it does, it must not auto-retry them.
+- 1.2.0 moved an automation HTTP 5xx from exit `7` (`NETWORK_UNREACHABLE`) to
+  exit `6` with `AUTOMATION_SERVER_ERROR`. The adapter maps that code to Retry
+  for reads, and its hint says never to re-run a build start or pipeline trigger.
+- 1.2.0 adds exit `19` (`PARTIAL_RESULT`, `PREFLIGHT_PARTIAL`) for
+  `unity preflight`. The adapter recognises the exit code and the code, but the
+  preflight card is not wired yet.
+- 1.2.0 deprecates flat Editor command names (`editor_status` -> `editor status`)
+  and adds `UNITY_CLI_DEPRECATIONS=error` (exit `2`, `DEPRECATED_USAGE`). The app
+  does not call `unity command` yet; the code is recognised so exit `2` still
+  shows the command.
 - `unity install --headless` installs the headless Linux Editor. The install card offers
   it only where the CLI ships that build, and the dry run previews it too.
 - `unity modules` and `unity install-modules` take the row's `--architecture`; the CLI
@@ -508,8 +518,9 @@ The adapter is aligned to CLI 1.0.1, with the 1.1.0 exit-code changes below:
 - 1.0.1 made `--format tsv` (the default when piped) start with a header row for many
   commands, and `unity completion` now returns a JSON envelope under a machine format. The
   app always requests JSON and never calls `completion`, so neither change affects it.
-- `unity commands --format json` now gives every command a `path`. The ignored live suite
-  uses those paths to assert the app's command surface before a CLI bump.
+- `unity commands --format json` gives every command a `path` and reports
+  `data.schemaVersion`; 1.2.0 is schema `1`. The ignored live suite asserts both the
+  registered paths and the schema major before a CLI bump.
 - 1.0.0 adds `unity close --if-saved` and `unity install --headless`; neither is wired into
   the UI yet. See [`docs/unity-cli-1.0-upgrade.md`](docs/unity-cli-1.0-upgrade.md) and
   [`docs/unity-cli-1.0.1-upgrade.md`](docs/unity-cli-1.0.1-upgrade.md).
@@ -518,6 +529,12 @@ The adapter is aligned to CLI 1.0.1, with the 1.1.0 exit-code changes below:
   dialog-blocked `close`/`command` flows, `skill uninstall`, `docs toc`, the
   Build page, and the Pipeline Automation surfaces are tracked but not wired.
   See [`docs/unity-cli-1.1.0-upgrade.md`](docs/unity-cli-1.1.0-upgrade.md).
+- The adapter is aligned to 1.2.0 for `AUTOMATION_SERVER_ERROR`, exit `19`,
+  `DEPRECATED_USAGE`, the `### Breaking changes` / `### Deprecations` changelog
+  sections, and the `commands` schema version. 1.2.0's preflight, floating
+  license server, install download cache, and Cloud Build timeline sub-rows are
+  tracked in OPS-23 but not wired. See
+  [`docs/unity-cli-1.2.0-upgrade.md`](docs/unity-cli-1.2.0-upgrade.md).
 
 Resolution order for the binary:
 

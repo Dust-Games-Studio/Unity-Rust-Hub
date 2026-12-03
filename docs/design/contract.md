@@ -333,6 +333,10 @@ The adapter side is `unity-core::changelog` plus `unity-core::docs`:
   the global machine flags (`--format`, `--no-pager`, `--no-banner`,
   `--non-interactive`) always count. Do not add a second list in the
   controller or UI.
+- Breaking detection honours a leading `**Breaking:**`, a section whose
+  title contains `breaking` or the `deprecat` stem, and the contract wording
+  below. 1.2.0 added a dedicated `### Breaking changes` section, so the section
+  title itself is a signal.
 - `surface::EXIT_CODES` is the one exit-code table (`name`, `message`,
   `retryable`, `remediation_code`). `code_for_exit_code`,
   `message_for_exit_code`, `is_retryable_exit_code` and `is_mapped_exit_code`
@@ -343,8 +347,8 @@ The adapter side is `unity-core::changelog` plus `unity-core::docs`:
   command declares one (`docs <topic>`) or has no subcommands; otherwise it is
   an unknown subtree and returns `None`, so `pipeline automation` never counts
   as the app's `pipeline editors` / `cloud-build` surface. `CLI_CODES` lists
-  recognised codes that have no dedicated remediation; `ERROR_CODES` is the
-  remediated subset.
+  recognised codes that have no dedicated remediation (`DEPRECATED_USAGE` and
+  `PREFLIGHT_PARTIAL` since 1.2.0); `ERROR_CODES` is the remediated subset.
 - `UnityCli::docs_spec` always passes `--url`, so the CLI never opens a
   browser. `--manual`, `--cli`, `--hub`, `--cloud`, and `--package <name>` are
   optional scopes; no scope means the script reference. A search URL is a
@@ -616,8 +620,9 @@ Resolution order in `unity-core::errors::remediation_for`:
    copy-only command (`ShowCommand`).
 2. Exit `18`: the CLI's dialog signal wins over a streamed `EDITOR_TIMEOUT` code
    (1.1.0), so a blocked command or close always offers the dialog action.
-3. The stable `code` table: auth codes → Sign in; `NETWORK_UNREACHABLE` and
-   `VCS_PROVIDER_UNREACHABLE` → Retry; `INSTALL_LOCKED`, `TIMEOUT`,
+3. The stable `code` table: auth codes → Sign in; `NETWORK_UNREACHABLE`,
+   `VCS_PROVIDER_UNREACHABLE`, and `AUTOMATION_SERVER_ERROR` → Retry (the
+   automation hint forbids replaying a start or trigger); `INSTALL_LOCKED`, `TIMEOUT`,
    `EDITOR_TIMEOUT` → Retry; `RELEASE_NOT_FOUND` → Pick another version;
    `EDITOR_UNREACHABLE` → Open a project; `UNAVAILABLE` / `STATUS_SAFE_MODE` →
    Show status; `AWAITING_INPUT` / `EDITOR_BLOCKED_BY_DIALOG` /
@@ -634,8 +639,9 @@ Resolution order in `unity-core::errors::remediation_for`:
    `BAD_ARGS` → Show the command.
 4. Exit-code semantics for unknown codes (`2`, `3`, `7`, `9`, `12`, `14`, `17`,
    `18`). Exit `11` is deliberately absent: 1.1.0 moved several different
-   not-found failures onto it, so the code must name the target. Exit codes
-   outside that table stay generic.
+   not-found failures onto it, so the code must name the target. Exit `19`
+   (`PARTIAL_RESULT`) is retryable but stays generic until preflight lands
+   (OPS-28). Exit codes outside that table stay generic.
 
 Retry is a controller-side target, not a closure in the view model:
 
