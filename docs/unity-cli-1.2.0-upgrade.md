@@ -27,8 +27,10 @@ the Operations board, tagged `unity-rust-hub`.
 - `cargo fmt --all`, `cargo test --workspace`,
   `cargo clippy --workspace --all-targets -- -D warnings`, and
   `cargo build -p unity-hub` pass.
-- The ignored live suite was not run in this pass; run it before tagging when a
-  CLI is available.
+- The ignored live suite's command-surface test was run and passed:
+  `cargo test -p unity-core --test live app_command_surface_is_still_exposed -- --ignored`.
+  The remaining live tests (which start the auth broker) were not run in this
+  pass.
 
 ## Breaking changes
 
@@ -105,6 +107,14 @@ entry was silently not breaking.
 | OPS-26 | `find_breaking_changes` treats a section titled `Breaking changes` as breaking and matches the `deprecat` stem for `Deprecations`; a `V1_2_0` fixture covers the timeline, 5xx, and flat-name entries. | `0779518` |
 | OPS-27 | The ignored live suite asserts `commands --json` `schemaVersion == 1` and is labelled against 1.2.0. | `0779518` |
 | OPS-24 | This audit, the README alignment, and the contract/roadmap notes. | this commit |
+
+Two release blockers surfaced while cutting `v0.4.1` and are fixed in the same
+tag:
+
+| Issue | Change | Commit |
+|---|---|---|
+| OPS-33 | The close-project spec test no longer requires a real `unity` binary on the release runner; it points the builder at a placeholder override. | `59f6375` |
+| OPS-33 | `cargo packager` 0.11.8 writes `AppRun` as 0764, which the current appimagetool rejects. A cross-platform example seeds the cache with the repo's 0755 launcher before packaging, so the workflow file stays unchanged. | `2b69a5b` |
 
 ## Workflows 1.2.0 enables
 
