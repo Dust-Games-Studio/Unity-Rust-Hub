@@ -3414,7 +3414,14 @@ mod tests {
 
     #[test]
     fn close_project_spec_validates_the_path_and_never_defaults_to_force() {
+        // The spec builder resolves the CLI, so point it at a placeholder file
+        // instead of requiring a real `unity` on the CI runner.
         let cli = UnityCli::new();
+        let fake =
+            std::env::temp_dir().join(format!("unity-rust-hub-close-test-{}", std::process::id()));
+        std::fs::write(&fake, b"#!/bin/sh\nexit 0\n").unwrap();
+        cli.set_override_path(Some(fake.clone()));
+
         let project = std::env::temp_dir();
         let project = project.to_string_lossy();
         let spec = cli.close_project_spec(&project, false).unwrap();
@@ -3424,6 +3431,8 @@ mod tests {
         assert!(cli
             .close_project_spec("/definitely/not/a/project", false)
             .is_err());
+
+        std::fs::remove_file(&fake).ok();
     }
 
     #[test]
