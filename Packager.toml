@@ -27,7 +27,7 @@ category = "DeveloperTool"
 
 out-dir = "dist"
 binaries-dir = "target/release"
-before-packaging-command = "cargo build --release --locked -p unity-hub"
+before-packaging-command = "cargo build --release --locked -p unity-hub && cargo run --quiet --locked -p unity-core --example seed_appimage_cache"
 
 binaries = [
   { path = "unity-rust-hub", main = true },
