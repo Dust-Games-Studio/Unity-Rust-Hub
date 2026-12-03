@@ -7,7 +7,7 @@
 //! cargo test -p unity-core --test live -- --ignored --nocapture
 //! ```
 //!
-//! Written against Unity CLI 1.0.1. No test installs, creates, packs, upgrades,
+//! Written against Unity CLI 1.2.0. No test installs, creates, packs, upgrades,
 //! removes or self-updates anything; one test starts the auth broker.
 
 use unity_core::changelog::{
@@ -286,6 +286,11 @@ fn app_command_surface_is_still_exposed() {
         .envelope
         .data
         .expect("`unity commands` should return data");
+    assert_eq!(
+        data.get("schemaVersion").and_then(Value::as_u64),
+        Some(1),
+        "`unity commands` schema major changed; review the adapter before bumping this assertion"
+    );
     let commands = data
         .get("commands")
         .and_then(Value::as_array)

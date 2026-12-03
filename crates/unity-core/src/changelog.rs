@@ -692,9 +692,14 @@ fn find_breaking_changes(sections: &[ChangelogSection]) -> Vec<BreakingChange> {
                 unchanged_wording().is_match(&text_lower) && !fix_wording().is_match(&text_lower);
             let reason = if explicitly_marked_breaking(&entry.text) {
                 Some("explicitly marked breaking")
+            } else if section_lower.contains("breaking") {
+                // 1.2.0 added a dedicated `### Breaking changes` section whose
+                // entries are not individually marked `**Breaking:**`.
+                Some("section marked breaking")
             } else if section_lower.contains("removed") {
                 Some("removed functionality")
-            } else if section_lower.contains("deprecated") {
+            } else if section_lower.contains("deprecat") {
+                // Matches both "Deprecated" and the `### Deprecations` heading.
                 Some("deprecated functionality")
             } else if is_fix_or_security {
                 (!unchanged && fix_contract_wording(&text_lower))
@@ -1272,6 +1277,68 @@ mod tests {
                 entry.text
             );
         }
+    }
+
+    const V1_2_0: &str = r#"## 1.2.0
+
+### Breaking changes
+
+- `unity pipeline cloud-build builds timeline` now lists, under each phase, the parts its time splits into, such as `waiting.queuedSeconds`, `cacheSave.packSeconds` and `upload.artifactUploadSeconds`, as rows of their own; a part the build did not run has no row. The `cacheRestoreResult` row, which never had seconds, is gone; read it from `--json`, whose output is unchanged. A script that totals the `seconds` column should keep only the rows whose `phase` has no `.`.
+
+### Changed
+
+- **Breaking:** `unity pipeline cloud-build` and `unity pipeline automation` commands now report a server error (HTTP 5xx), the Unity token exchange's 502, 503 or 504 included, as `AUTOMATION_SERVER_ERROR` with exit `6`, instead of `NETWORK_UNREACHABLE` with exit `7`. Exit `7` now means only that the service could not be reached, timed out, or asked to slow down (408, 429). A script that retried on exit `7` for a server error should also check `AUTOMATION_SERVER_ERROR`.
+
+### Deprecations
+
+- `unity command` and `unity run --command` now warn when you type an old flat command name, such as `editor_status`, and name the `<group> <name>` form to use instead, such as `editor status`. The old names keep working for now and stop working in the next major version.
+"#;
+
+    #[test]
+    fn v1_2_0_section_marked_breaking_is_flagged() {
+        let parsed = parse_changelog(V1_2_0);
+        let timeline = parsed
+            .breaking_changes
+            .iter()
+            .find(|change| change.text.contains("cacheRestoreResult"))
+            .expect("the timeline entry sits under `### Breaking changes`");
+        assert_eq!(timeline.reason, "section marked breaking");
+        assert_eq!(timeline.section, "Breaking changes");
+
+        let server = parsed
+            .breaking_changes
+            .iter()
+            .find(|change| change.text.contains("AUTOMATION_SERVER_ERROR"))
+            .expect("the 5xx entry is explicitly marked breaking");
+        assert!(server.text.contains("exit 6"));
+    }
+
+    #[test]
+    fn deprecations_section_is_flagged() {
+        let parsed = parse_changelog(V1_2_0);
+        let flat = parsed
+            .breaking_changes
+            .iter()
+            .find(|change| change.text.contains("editor_status"))
+            .expect("the deprecation entry should be flagged");
+        assert_eq!(flat.reason, "deprecated functionality");
+        assert_eq!(flat.section, "Deprecations");
+    }
+
+    #[test]
+    fn v1_2_0_timeline_entry_is_app_impact() {
+        let parsed = parse_changelog(V1_2_0);
+        let entries: Vec<&ChangelogEntry> = parsed
+            .sections
+            .iter()
+            .flat_map(|section| section.entries.iter())
+            .collect();
+        let timeline = entries
+            .iter()
+            .find(|entry| entry.text.contains("cacheRestoreResult"))
+            .expect("timeline entry");
+        assert!(timeline.app_impact);
+        assert_eq!(timeline.docs_topic.as_deref(), Some("pipeline cloud-build"));
     }
 
     #[test]

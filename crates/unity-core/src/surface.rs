@@ -192,6 +192,10 @@ pub mod error_code {
     pub const NOT_SIGNED_IN: &str = "NOT_SIGNED_IN";
     pub const SESSION_EXPIRED: &str = "SESSION_EXPIRED";
     pub const NETWORK_UNREACHABLE: &str = "NETWORK_UNREACHABLE";
+    /// 1.2.0: `pipeline cloud-build` and `pipeline automation` report an HTTP
+    /// 5xx as this code with exit 6 instead of `NETWORK_UNREACHABLE` with
+    /// exit 7. It is retryable for reads, never for a started build or job.
+    pub const AUTOMATION_SERVER_ERROR: &str = "AUTOMATION_SERVER_ERROR";
     pub const VCS_PROVIDER_UNREACHABLE: &str = "VCS_PROVIDER_UNREACHABLE";
     pub const INSTALL_LOCKED: &str = "INSTALL_LOCKED";
     pub const RELEASE_NOT_FOUND: &str = "RELEASE_NOT_FOUND";
@@ -239,6 +243,12 @@ pub mod cli_code {
     pub const EDITOR_NOT_RUNNING: &str = "EDITOR_NOT_RUNNING";
     pub const EDITOR_NOT_READY: &str = "EDITOR_NOT_READY";
     pub const UNSUPPORTED_STATE: &str = "UNSUPPORTED_STATE";
+    /// 1.2.0: `UNITY_CLI_DEPRECATIONS=error` fails a run that uses a
+    /// deprecated command, option, value, or environment variable. Exit 2.
+    pub const DEPRECATED_USAGE: &str = "DEPRECATED_USAGE";
+    /// 1.2.0: `unity preflight` answered, but a section could not be read.
+    /// Exit 19 (`PARTIAL_RESULT`).
+    pub const PREFLIGHT_PARTIAL: &str = "PREFLIGHT_PARTIAL";
     pub const TEMPLATE_OTHER_VERSION_ON_DISK: &str = "TEMPLATE_OTHER_VERSION_ON_DISK";
     /// Auth-broker failures the Overview treats as "reads may prompt again".
     pub const AUTH_BROKER_UNAVAILABLE: &str = "AUTH_BROKER_UNAVAILABLE";
@@ -449,6 +459,7 @@ pub const ERROR_CODES: &[&str] = &[
     error_code::NOT_SIGNED_IN,
     error_code::SESSION_EXPIRED,
     error_code::NETWORK_UNREACHABLE,
+    error_code::AUTOMATION_SERVER_ERROR,
     error_code::VCS_PROVIDER_UNREACHABLE,
     error_code::INSTALL_LOCKED,
     error_code::RELEASE_NOT_FOUND,
@@ -488,6 +499,8 @@ pub const CLI_CODES: &[&str] = &[
     cli_code::EDITOR_NOT_RUNNING,
     cli_code::EDITOR_NOT_READY,
     cli_code::UNSUPPORTED_STATE,
+    cli_code::DEPRECATED_USAGE,
+    cli_code::PREFLIGHT_PARTIAL,
     cli_code::TEMPLATE_OTHER_VERSION_ON_DISK,
     cli_code::AUTH_BROKER_UNAVAILABLE,
     cli_code::AUTH_BROKER_REFUSED,
@@ -642,6 +655,15 @@ pub const EXIT_CODES: &[ExitCodeSpec] = &[
         message: "The target is waiting on a person to answer a dialog or prompt.",
         retryable: true,
         remediation_code: Some(error_code::AWAITING_INPUT),
+    },
+    ExitCodeSpec {
+        code: 19,
+        name: "PARTIAL_RESULT",
+        message: "The Unity CLI answered, but part of its report could not be read.",
+        retryable: true,
+        // `unity preflight` is not wired yet; `PREFLIGHT_PARTIAL` is
+        // recognised in `CLI_CODES` and stays generic until it is.
+        remediation_code: None,
     },
     ExitCodeSpec {
         code: 130,
@@ -892,7 +914,7 @@ mod tests {
         }
 
         for code in [
-            0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 130, 141, 143,
+            0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 130, 141, 143,
         ] {
             assert!(seen.contains(&code), "documented exit {code} is missing");
         }

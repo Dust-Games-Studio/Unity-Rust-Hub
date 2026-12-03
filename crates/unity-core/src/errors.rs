@@ -260,6 +260,15 @@ fn code_remediation(code: &str, proxy: Option<&str>) -> Option<ErrorRemediation>
             "Retry",
             Some(network_hint(proxy)),
         ),
+        // 1.2.0 moved automation 5xx off exit 7. Retry a read, but never
+        // re-run a start or trigger that may already have created work.
+        crate::surface::error_code::AUTOMATION_SERVER_ERROR => ErrorRemediation::new(
+            RemediationKind::Retry,
+            "Retry",
+            Some(
+                "Unity's automation service returned a server error. Retry the read; never re-run a build start or pipeline trigger, because the build or job may already exist.".to_string(),
+            ),
+        ),
         crate::surface::error_code::INSTALL_LOCKED => ErrorRemediation::new(
             RemediationKind::Retry,
             "Retry",
@@ -522,6 +531,7 @@ mod tests {
             ("NOT_SIGNED_IN", RemediationKind::SignIn),
             ("SESSION_EXPIRED", RemediationKind::SignIn),
             ("NETWORK_UNREACHABLE", RemediationKind::Retry),
+            ("AUTOMATION_SERVER_ERROR", RemediationKind::Retry),
             ("VCS_PROVIDER_UNREACHABLE", RemediationKind::Retry),
             ("INSTALL_LOCKED", RemediationKind::Retry),
             ("RELEASE_NOT_FOUND", RemediationKind::PickVersion),
@@ -699,6 +709,16 @@ mod tests {
         let hint = without_proxy.hint.expect("hint");
         assert!(hint.contains("no proxy setting"));
         assert!(hint.contains("UNITY_PROXY"));
+    }
+
+    #[test]
+    fn automation_server_errors_retry_reads_but_not_starts() {
+        let remediation =
+            remediation_for(&error("AUTOMATION_SERVER_ERROR", Some(6)), None).expect("mapping");
+        assert_eq!(remediation.kind, RemediationKind::Retry);
+        let hint = remediation.hint.expect("hint").to_lowercase();
+        assert!(hint.contains("server error"));
+        assert!(hint.contains("never re-run"));
     }
 
     #[test]
