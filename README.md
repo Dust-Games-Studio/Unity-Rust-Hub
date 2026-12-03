@@ -35,7 +35,7 @@ The AppImage embeds its version so
 Install it through Shelly instead of copying it into place:
 
 ```bash
-mv UnityRustHub-0.4.0-linux-x86_64.AppImage UnityRustHub.AppImage
+mv UnityRustHub-0.4.1-linux-x86_64.AppImage UnityRustHub.AppImage
 shelly install appimage ./UnityRustHub.AppImage
 shelly list appimage  # note the exact Name Shelly stored
 shelly sync appimage UnityRustHub arreme/Unity-Rust-Hub GitHub
