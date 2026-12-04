@@ -27,7 +27,8 @@ use unity_core::versions::{
 use unity_core::{
     AuthState, CommandSpec, DiagnoseTopic as CliDiagnose, DoctorRead, EditorVerifyRead,
     InstallOptions, ModuleInstallOptions, SkillInstallOptions, SkillRefreshOptions, ToolAuth,
-    ToolIdentity, ToolKind, ToolReleaseSet, ToolUpdate, Toolchain, UnityCli, UnityError,
+    ToolIdentity, ToolKind, ToolReleaseSet, ToolUpdate, ToolUpdatePlan, Toolchain, UnityCli,
+    UnityError,
 };
 use unity_hub_model::{
     AccountCardVm, ArchitectureOptionVm, AuthVm, BadgeVm, BreakingChangeVm, ChangelogDataVm,
@@ -45,9 +46,10 @@ use unity_hub_model::{
     SkillOutcomeRowVm, SkillOutcomeVm, SkillRunVm, SkillsVm, TemplateAuthoringMode,
     TemplateAuthoringVm, TemplateDetailVm, TemplateField, TemplateFormVm, TemplateKindFilter,
     TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm,
-    ToolAuthVm, ToolCardVm, ToolId, ToolIdentityVm, ToolUpdateInfoVm, ToolUpdateVm, ToolchainVm,
-    UiAction, UiError, UpdateVm, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm,
-    ViewModel,
+    ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm,
+    ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm,
+    ToolUpdateVm, ToolchainVm, UiAction, UiError, UpdateVm, UpgradeProjectVm, VerifyCheckVm,
+    VerifyEditorVm, VerifyResultVm, ViewModel,
 };
 
 use crate::jobs::{DownloadStatus, JobManager, JobStarted, JobState, StreamKind};
@@ -74,6 +76,7 @@ pub enum Modal {
         architecture: String,
     },
     RollbackCli,
+    ToolUpdate(Box<ToolUpdateState>),
 }
 
 #[derive(Debug, Clone)]
@@ -323,6 +326,9 @@ pub enum ReadKind {
     SkillInstalls,
     ToolIdentity(ToolId),
     ToolNetwork(ToolId),
+    /// The review dialog's notes read. One static id serves every tool: only
+    /// one dialog can be open, and the parameters travel in the retry request.
+    ToolNotes,
 }
 
 impl ReadKind {
@@ -362,6 +368,7 @@ impl ReadKind {
                 ToolId::YouTrack => "read:tool-network-youtrack",
                 ToolId::GitHub => "read:tool-network-github",
             },
+            Self::ToolNotes => "read:tool-notes",
         }
     }
 }
@@ -396,6 +403,12 @@ pub enum RetryRequest {
     },
     CliDryRun {
         target: Option<String>,
+        channel: Option<String>,
+    },
+    ToolNotes {
+        tool: ToolId,
+        current: String,
+        target: String,
         channel: Option<String>,
     },
 }
@@ -712,6 +725,16 @@ pub struct ToolNetworkRead {
     update: Result<ToolUpdate, UnityError>,
 }
 
+/// One review read: the releases between the current and target versions,
+/// and the plan that would update the tool. The notes result travels inside
+/// so the plan survives a notes failure; only the background task itself
+/// failing produces the outer error.
+#[derive(Debug, Clone)]
+pub struct ToolUpdateRead {
+    pub notes: Result<ToolReleaseSet, UnityError>,
+    pub plan: ToolUpdatePlan,
+}
+
 /// The network half of one tool card: sign-in state and update check.
 ///
 /// `loading` spans the pair: one background read produces both answers, so
@@ -737,6 +760,55 @@ impl ToolNetworkState {
     }
 }
 
+/// The update review dialog: what the update changes, and how it would run.
+///
+/// The state is the request the dialog was opened with, so a page refresh
+/// between open and load can never retarget the review. The notes read and
+/// the plan land together in one message; the plan is kept even when the
+/// notes fail, so a network failure still leaves the user the command.
+#[derive(Debug, Clone)]
+pub struct ToolUpdateState {
+    pub tool: ToolId,
+    pub current: String,
+    pub target: String,
+    pub channel: Option<String>,
+    pub notes: Loadable<ToolReleaseSet>,
+    pub plan: Option<ToolUpdatePlan>,
+    /// True from open until the plan lands; a plan that never arrives leaves
+    /// the Update button off with the reason named.
+    pub plan_loading: bool,
+}
+
+/// The retry request for a failed review read, rebuilt from the dialog the
+/// user saw fail so Retry re-runs the exact query.
+fn tool_notes_retry_request(state: &ToolUpdateState) -> RetryRequest {
+    RetryRequest::ToolNotes {
+        tool: state.tool,
+        current: state.current.clone(),
+        target: state.target.clone(),
+        channel: state.channel.clone(),
+    }
+}
+
+/// The tool a `tool-update-*` job kind updates, for the finished-job hook.
+fn tool_update_target(kind: &str) -> Option<ToolId> {
+    match kind {
+        "tool-update-unity" => Some(ToolId::Unity),
+        "tool-update-youtrack" => Some(ToolId::YouTrack),
+        "tool-update-gh" => Some(ToolId::GitHub),
+        _ => None,
+    }
+}
+
+/// The job kind an applied update runs, one per tool.
+fn tool_update_job_kind(tool: ToolId) -> &'static str {
+    match tool {
+        ToolId::Unity => "tool-update-unity",
+        ToolId::YouTrack => "tool-update-youtrack",
+        ToolId::GitHub => "tool-update-gh",
+    }
+}
+
 /// Maps the model's tool identifier to the adapter's kind. The model owns the
 /// identifier the UI sends in actions; the adapter owns the one the CLI
 /// knows; the controller owns the only seam between them.
@@ -745,6 +817,16 @@ fn kind_of(id: ToolId) -> ToolKind {
         ToolId::Unity => ToolKind::Unity,
         ToolId::YouTrack => ToolKind::YouTrack,
         ToolId::GitHub => ToolKind::GitHub,
+    }
+}
+
+/// The display name the cards and the review dialog share, so the two
+/// surfaces can never disagree about which tool is which.
+fn tool_name(tool: ToolId) -> &'static str {
+    match tool {
+        ToolId::Unity => "Unity CLI",
+        ToolId::YouTrack => "YouTrack CLI",
+        ToolId::GitHub => "GitHub CLI",
     }
 }
 
@@ -1094,6 +1176,7 @@ pub enum Message {
     VerifyLoaded(Result<EditorVerifyRead, UnityError>),
     ToolIdentityLoaded(ToolId, Result<ToolIdentity, UnityError>),
     ToolNetworkLoaded(ToolId, Result<ToolNetworkRead, UnityError>),
+    ToolNotesLoaded(ToolId, Result<ToolUpdateRead, UnityError>),
     PollJobs,
     ProjectOpened(Result<(), UnityError>),
     /// The Linux sign-in broker was started (or failed to start) before the
@@ -1514,13 +1597,107 @@ impl App {
                         .collect::<Vec<_>>(),
                 )
             }
-            Message::ReviewToolUpdate(_)
-            | Message::ApplyToolUpdate(_)
-            | Message::CopyToolUpdateCommand(_)
-            | Message::CloseToolUpdate => {
-                // The review modal, its notes read, and the update jobs land
-                // with the next commit; the actions are wired so the page's
-                // navigation and refresh compile meanwhile.
+            Message::ReviewToolUpdate(tool) => {
+                // The review reads what the cards already show; a missing row
+                // means there is nothing to review yet.
+                let index = kind_of(tool).index();
+                let Some(update) = self.tool_network[index].update.data.clone() else {
+                    return Task::none();
+                };
+                let Some(identity) = self.tool_identity[index].data.clone() else {
+                    return Task::none();
+                };
+                let target = match &update {
+                    ToolUpdate::UpToDate { latest, .. } | ToolUpdate::Available { latest, .. } => {
+                        latest.clone()
+                    }
+                };
+                // The update row knows the current version it compared
+                // against; an up-to-date tool falls back to the identity.
+                let current = match &update {
+                    ToolUpdate::Available { current, .. } => Some(current.clone()),
+                    ToolUpdate::UpToDate { .. } => identity.version.clone(),
+                };
+                let Some(current) = current else {
+                    return Task::none();
+                };
+                let channel = identity.channel.clone();
+                let mut state = ToolUpdateState {
+                    tool,
+                    current: current.clone(),
+                    target: target.clone(),
+                    channel: channel.clone(),
+                    notes: Loadable::default(),
+                    plan: None,
+                    plan_loading: true,
+                };
+                state.notes.begin();
+                self.modal = Modal::ToolUpdate(Box::new(state));
+                self.load_tool_update(tool, current, target, channel)
+            }
+            Message::ToolNotesLoaded(tool, result) => {
+                let Modal::ToolUpdate(state) = &mut self.modal else {
+                    return Task::none();
+                };
+                if state.tool != tool {
+                    return Task::none();
+                }
+                match result {
+                    Ok(read) => {
+                        state.plan = Some(read.plan);
+                        state.plan_loading = false;
+                        match read.notes {
+                            Ok(notes) => {
+                                self.tool_notes_cache
+                                    .insert((tool, state.target.clone()), notes.clone());
+                                state.notes.succeeded(notes);
+                                self.retry_targets.remove(ReadKind::ToolNotes.id());
+                            }
+                            Err(error) => {
+                                state.notes.failed(error);
+                                self.retry_targets.insert(
+                                    ReadKind::ToolNotes.id().to_string(),
+                                    tool_notes_retry_request(state),
+                                );
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        // The background task itself failed: no plan arrived
+                        // either, so the review can only be retried.
+                        state.notes.failed(error);
+                        state.plan_loading = false;
+                        self.retry_targets.insert(
+                            ReadKind::ToolNotes.id().to_string(),
+                            tool_notes_retry_request(state),
+                        );
+                    }
+                }
+                Task::none()
+            }
+            Message::ApplyToolUpdate(tool) => self.apply_tool_update(tool),
+            Message::CopyToolUpdateCommand(tool) => {
+                let command = match &self.modal {
+                    Modal::ToolUpdate(state) if state.tool == tool => {
+                        state.plan.as_ref().map(|plan| plan.command.clone())
+                    }
+                    _ => None,
+                };
+                match command {
+                    Some(command) => {
+                        self.copy_report(command, "Update command copied to the clipboard.")
+                    }
+                    None => {
+                        self.notice =
+                            Some(Notice::error("There is no update command to copy yet."));
+                        Task::none()
+                    }
+                }
+            }
+            Message::CloseToolUpdate => {
+                if matches!(self.modal, Modal::ToolUpdate(_)) {
+                    self.modal = Modal::None;
+                }
                 Task::none()
             }
             Message::LoadDoctor => self.load_doctor_now(),
@@ -1973,6 +2150,24 @@ impl App {
             }
             Message::ToolIdentityLoaded(tool, result) => {
                 let index = kind_of(tool).index();
+                // A finished update job asked this read to confirm the
+                // version actually moved. The pending value is consumed either
+                // way; an unreadable version stays silent because the job card
+                // already reported the outcome.
+                if let Some((pending_tool, old_version)) = self.pending_tool_update.clone() {
+                    if pending_tool == tool {
+                        self.pending_tool_update = None;
+                        if let Ok(identity) = &result {
+                            if identity.version.as_deref() == Some(old_version.as_str()) {
+                                self.notifications.push_event(
+                                    NotificationLevel::Info,
+                                    "Toolchain",
+                                    "The CLI reported no version change. Check the job log for its upgrade instructions.",
+                                );
+                            }
+                        }
+                    }
+                }
                 match result {
                     Ok(identity) => {
                         self.tool_identity[index].succeeded(identity);
@@ -3957,11 +4152,20 @@ impl App {
             }
             RetryRequest::Read(ReadKind::ToolIdentity(tool)) => self.load_tool_identity(tool),
             RetryRequest::Read(ReadKind::ToolNetwork(tool)) => self.load_tool_network(tool),
+            // Re-runs the exact review the dialog was opened with; a closed
+            // dialog makes the load a no-op.
+            RetryRequest::ToolNotes {
+                tool,
+                current,
+                target,
+                channel,
+            } => self.load_tool_update(tool, current, target, channel),
             RetryRequest::Read(ReadKind::Modules)
             | RetryRequest::Read(ReadKind::DialogModules)
             | RetryRequest::Read(ReadKind::CliChangelog)
             | RetryRequest::Read(ReadKind::CliDryRun)
-            | RetryRequest::Read(ReadKind::PreviewInstall) => {
+            | RetryRequest::Read(ReadKind::PreviewInstall)
+            | RetryRequest::Read(ReadKind::ToolNotes) => {
                 // Parameterised reads always use the variants below, which
                 // carry the request they were started with.
                 Task::none()
@@ -4173,84 +4377,117 @@ impl App {
             self.note_skill_outcome(&kind, state, result.as_ref());
         }
 
-        let task = match kind.as_str() {
-            "cli-install" | "cli-update" | "cli-rollback" => {
-                Task::batch(vec![self.refresh_status(), self.load_overview_data(true)])
-            }
-            "editor-install" | "module-install" | "editor-default" => self.load_editors_page(true),
-            "skill-install" | "skill-refresh" => self.load_skills_page(true),
-            "editor-prune" | "editor-prune-missing" => {
-                if let Some(error) = &error {
-                    self.prune_error = Some(error.clone());
-                    if kind == "editor-prune" && prune_force_available_for(error) {
-                        // The running-Editor check could not complete. Offer
-                        // `--force` only now, and start from an off toggle.
-                        self.prune_force_available = true;
-                        self.prune_force = false;
+        let task = if let Some(tool) = tool_update_target(kind.as_str()) {
+            match state {
+                JobState::Succeeded => {
+                    // The review closes only when it is the tool's own; a
+                    // stale dialog for another tool stays as it was.
+                    let closes_review = match &self.modal {
+                        Modal::ToolUpdate(open) => open.tool == tool,
+                        _ => false,
+                    };
+                    if closes_review {
+                        self.modal = Modal::None;
                     }
+                    let mut tasks = vec![self.load_tool_status(tool)];
+                    if tool == ToolId::Unity {
+                        // The sidebar badge shows the CLI's own version, so
+                        // a self-update must refresh the Overview status too.
+                        tasks.push(self.refresh_status());
+                    }
+                    Task::batch(tasks)
                 }
-                if state == JobState::Succeeded {
-                    self.modal = Modal::None;
-                }
-                Task::batch(vec![self.load_editors_page(true), self.scan_prune()])
-            }
-            "auth-login" => {
-                let mut tasks = Vec::new();
-                if !self.auth.loading {
-                    self.auth.begin();
-                    tasks.push(load_auth(self.cli.clone()));
-                }
-                if !self.license.loading {
-                    self.license.begin();
-                    tasks.push(load_license(self.cli.clone()));
-                }
-                Task::batch(tasks)
-            }
-            "project-upgrade" => self.load_projects_page(true),
-            "template-create" | "template-pack" => {
-                let result = self.active_job.as_ref().and_then(|job| job.result.clone());
-                let path = result.as_ref().and_then(result_path);
-                if let Modal::TemplateAuthoring(state) = &mut self.modal {
-                    state.result = Some(match path {
-                        Some(path) => path,
-                        None if state.mode.is_pack() => state.form.output.clone(),
-                        None => "Completed. The template archive was written.".to_string(),
-                    });
-                }
-                if kind == "template-create" {
-                    self.load_templates(true)
-                } else {
+                // A failed or cancelled update keeps the review open: the job
+                // card carries the error, and the plan stays on screen to
+                // copy. The pending version check belongs to a success only.
+                JobState::Failed | JobState::Cancelled => {
+                    self.pending_tool_update = None;
                     Task::none()
                 }
+                JobState::Running => Task::none(),
             }
-            "project-create" => {
-                let result = self.active_job.as_ref().and_then(|job| job.result.clone());
-                let created = result
-                    .as_ref()
-                    .and_then(result_payload::<CreateProjectResult>);
-                if let Modal::NewProject(state) = &mut self.modal {
-                    state.result = created.clone();
-                    state.step = NewProjectStep::Result;
+        } else {
+            match kind.as_str() {
+                "cli-install" | "cli-update" | "cli-rollback" => {
+                    Task::batch(vec![self.refresh_status(), self.load_overview_data(true)])
+                }
+                "editor-install" | "module-install" | "editor-default" => {
+                    self.load_editors_page(true)
+                }
+                "skill-install" | "skill-refresh" => self.load_skills_page(true),
+                "editor-prune" | "editor-prune-missing" => {
                     if let Some(error) = &error {
-                        if let Some(offered) = template_offers(error) {
-                            state.issues.push(format!(
-                                "Templates offered by the CLI: {}",
-                                offered.join(", ")
-                            ));
+                        self.prune_error = Some(error.clone());
+                        if kind == "editor-prune" && prune_force_available_for(error) {
+                            // The running-Editor check could not complete. Offer
+                            // `--force` only now, and start from an off toggle.
+                            self.prune_force_available = true;
+                            self.prune_force = false;
                         }
                     }
+                    if state == JobState::Succeeded {
+                        self.modal = Modal::None;
+                    }
+                    Task::batch(vec![self.load_editors_page(true), self.scan_prune()])
                 }
-                let failed = created
-                    .as_ref()
-                    .map(|created| created.failed_steps().len())
-                    .unwrap_or(0);
-                if failed == 0 {
-                    self.load_projects_page(true)
-                } else {
-                    Task::none()
+                "auth-login" => {
+                    let mut tasks = Vec::new();
+                    if !self.auth.loading {
+                        self.auth.begin();
+                        tasks.push(load_auth(self.cli.clone()));
+                    }
+                    if !self.license.loading {
+                        self.license.begin();
+                        tasks.push(load_license(self.cli.clone()));
+                    }
+                    Task::batch(tasks)
                 }
+                "project-upgrade" => self.load_projects_page(true),
+                "template-create" | "template-pack" => {
+                    let result = self.active_job.as_ref().and_then(|job| job.result.clone());
+                    let path = result.as_ref().and_then(result_path);
+                    if let Modal::TemplateAuthoring(state) = &mut self.modal {
+                        state.result = Some(match path {
+                            Some(path) => path,
+                            None if state.mode.is_pack() => state.form.output.clone(),
+                            None => "Completed. The template archive was written.".to_string(),
+                        });
+                    }
+                    if kind == "template-create" {
+                        self.load_templates(true)
+                    } else {
+                        Task::none()
+                    }
+                }
+                "project-create" => {
+                    let result = self.active_job.as_ref().and_then(|job| job.result.clone());
+                    let created = result
+                        .as_ref()
+                        .and_then(result_payload::<CreateProjectResult>);
+                    if let Modal::NewProject(state) = &mut self.modal {
+                        state.result = created.clone();
+                        state.step = NewProjectStep::Result;
+                        if let Some(error) = &error {
+                            if let Some(offered) = template_offers(error) {
+                                state.issues.push(format!(
+                                    "Templates offered by the CLI: {}",
+                                    offered.join(", ")
+                                ));
+                            }
+                        }
+                    }
+                    let failed = created
+                        .as_ref()
+                        .map(|created| created.failed_steps().len())
+                        .unwrap_or(0);
+                    if failed == 0 {
+                        self.load_projects_page(true)
+                    } else {
+                        Task::none()
+                    }
+                }
+                _ => Task::none(),
             }
-            _ => Task::none(),
         };
 
         // The helper passes non-remediation work through unchanged.
@@ -4919,6 +5156,103 @@ impl App {
         )
     }
 
+    /// Loads the review dialog's notes and plan. A cached notes answer is
+    /// reused without a second read; the plan is always computed for the
+    /// request the dialog was opened with, so a stale plan can never pair
+    /// with fresh notes. A closed or retargeted dialog makes this a no-op.
+    fn load_tool_update(
+        &mut self,
+        tool: ToolId,
+        current: String,
+        target: String,
+        channel: Option<String>,
+    ) -> Task<Message> {
+        if !matches!(&self.modal, Modal::ToolUpdate(state) if state.tool == tool) {
+            return Task::none();
+        }
+        if let Some(notes) = self.tool_notes_cache.get(&(tool, target.clone())).cloned() {
+            let kind = kind_of(tool);
+            let plan = self
+                .toolchain
+                .update_plan(kind, &current, &target, channel.as_deref());
+            if let Modal::ToolUpdate(state) = &mut self.modal {
+                state.notes.succeeded(notes);
+                state.plan = Some(plan);
+                state.plan_loading = false;
+            }
+            self.clear_retry(ReadKind::ToolNotes);
+            return Task::none();
+        }
+        if let Modal::ToolUpdate(state) = &mut self.modal {
+            state.notes.begin();
+            state.plan = None;
+            state.plan_loading = true;
+        }
+        let kind = kind_of(tool);
+        let toolchain = self.toolchain.clone();
+        Task::perform(
+            run_blocking(move || {
+                // The plan is computed even when the notes fail: a network
+                // error still leaves the user the command to copy.
+                let notes = toolchain.release_notes(kind, &current, &target, channel.as_deref());
+                let plan = toolchain.update_plan(kind, &current, &target, channel.as_deref());
+                Ok(ToolUpdateRead { notes, plan })
+            }),
+            move |result| Message::ToolNotesLoaded(tool, result),
+        )
+    }
+
+    /// Starts the reviewed update as a streamed job. Every refusal names its
+    /// reason in a notice; only a plan with a spec can ever start a child
+    /// process, and the version the job claims to leave behind is kept for
+    /// the post-update identity read to confirm.
+    fn apply_tool_update(&mut self, tool: ToolId) -> Task<Message> {
+        let (notes_ready, plan, plan_loading, current) = {
+            let Modal::ToolUpdate(state) = &self.modal else {
+                return Task::none();
+            };
+            if state.tool != tool {
+                return Task::none();
+            }
+            (
+                !state.notes.loading && state.notes.error.is_none() && state.notes.data.is_some(),
+                state.plan.clone(),
+                state.plan_loading,
+                state.current.clone(),
+            )
+        };
+        if self.job_running() {
+            self.notice = Some(Notice::error("A job is already running."));
+            return Task::none();
+        }
+        if !notes_ready {
+            self.notice = Some(Notice::info(
+                "Review the release notes before the update can run.",
+            ));
+            return Task::none();
+        }
+        let Some(plan) = plan else {
+            self.notice = Some(Notice::info(if plan_loading {
+                "The update plan is still loading."
+            } else {
+                "The update plan could not be loaded. Close the review and open it again to retry."
+            }));
+            return Task::none();
+        };
+        let Some(spec) = plan.spec else {
+            self.notice = Some(Notice::info(plan.note.unwrap_or_else(|| {
+                "This update cannot run from the Hub; copy the command and run it yourself."
+                    .to_string()
+            })));
+            return Task::none();
+        };
+        self.pending_tool_update = Some((tool, current));
+        if !self.start_job(tool_update_job_kind(tool), spec) {
+            self.pending_tool_update = None;
+        }
+        Task::none()
+    }
+
     fn ensure_page(&mut self, page: Page) -> Task<Message> {
         match page {
             Page::Overview => self.load_overview_data(false),
@@ -5092,26 +5426,23 @@ impl App {
             }),
             _ => None,
         };
-        let (name, summary, sign_in_command) = match tool {
+        let (summary, sign_in_command) = match tool {
             ToolId::Unity => (
-                "Unity CLI",
                 "The Unity CLI this Hub drives: editors, projects, templates, and skills.",
                 "unity auth login",
             ),
             ToolId::YouTrack => (
-                "YouTrack CLI",
                 "The issue-tracking companion the Unity CLI shells out to.",
                 "youtrack auth login",
             ),
             ToolId::GitHub => (
-                "GitHub CLI",
                 "Reads release notes and sign-in state for companion updates.",
                 "gh auth login",
             ),
         };
         ToolCardVm {
             id: tool,
-            name: name.to_string(),
+            name: tool_name(tool).to_string(),
             summary: summary.to_string(),
             identity,
             update,
@@ -5119,6 +5450,73 @@ impl App {
             release_url,
             install_command,
             sign_in_command: sign_in_command.to_string(),
+        }
+    }
+
+    /// The update review dialog. The Update button exists only when the
+    /// notes were read, the plan can run, and no job is running; every other
+    /// state names its reason so the dialog never shows a dead button.
+    fn tool_update_modal_vm(&self, state: &ToolUpdateState) -> ToolUpdateModalVm {
+        let job_running = self.job_running();
+        let notes = self.load_state(ReadKind::ToolNotes, &state.notes, tool_notes_vm);
+        let notes_ready = matches!(notes, LoadState::Ready(_));
+        let (method, command, command_note, has_spec) = match &state.plan {
+            Some(plan) => (
+                Some(plan.method.clone()),
+                Some(plan.command.clone()),
+                plan.note.clone(),
+                plan.spec.is_some(),
+            ),
+            None => (None, None, None, false),
+        };
+        // The card's release link and the dialog's are the same read, so the
+        // dialog repeats exactly what the card offered.
+        let release_url = match self.tool_network[kind_of(state.tool).index()]
+            .update
+            .data
+            .as_ref()
+        {
+            Some(ToolUpdate::UpToDate { release_url, .. })
+            | Some(ToolUpdate::Available { release_url, .. }) => release_url.clone(),
+            None => None,
+        };
+        let blocked_reason = if job_running {
+            Some("A job is already running.".to_string())
+        } else if !notes_ready {
+            Some(match &state.notes.error {
+                Some(_) => "Release notes failed to load, so the update stays blocked.".to_string(),
+                None if state.notes.loading => "Release notes are still loading.".to_string(),
+                None => "Release notes have not loaded yet.".to_string(),
+            })
+        } else if state.plan_loading {
+            Some("The update plan is still loading.".to_string())
+        } else {
+            match &state.plan {
+                // A copy-only plan explains itself with the plan's own note.
+                Some(plan) if plan.spec.is_none() => Some(plan.note.clone().unwrap_or_else(|| {
+                    "This update only runs outside the Hub; copy the command instead.".to_string()
+                })),
+                _ => None,
+            }
+        };
+        ToolUpdateModalVm {
+            tool: state.tool,
+            name: tool_name(state.tool).to_string(),
+            current: state.current.clone(),
+            target: state.target.clone(),
+            notes,
+            method,
+            command,
+            command_kind: if has_spec {
+                ToolCommandKindVm::Run
+            } else {
+                ToolCommandKindVm::Copy
+            },
+            command_note,
+            release_url,
+            can_apply: !job_running && notes_ready && has_spec,
+            blocked_reason,
+            job_running,
         }
     }
 
@@ -6496,6 +6894,9 @@ impl App {
             ))),
             Modal::PruneEditors => Some(ModalVm::PruneEditors(self.prune_editors_vm())),
             Modal::RollbackCli => Some(ModalVm::RollbackCli(self.rollback_cli_vm())),
+            Modal::ToolUpdate(state) => Some(ModalVm::ToolUpdate(Box::new(
+                self.tool_update_modal_vm(state),
+            ))),
             Modal::VerifyEditor {
                 version,
                 architecture,
@@ -7181,6 +7582,50 @@ fn result_path(value: &Value) -> Option<String> {
         }
     }
     None
+}
+
+/// The fetched release set as the review dialog's readable notes.
+///
+/// Breaking entries are counted across releases so the dialog can call them
+/// out once. A body the parser could not section keeps its raw text and is
+/// flagged so the dialog falls back to it.
+fn tool_notes_vm(set: &ToolReleaseSet) -> ToolNotesVm {
+    let releases: Vec<ToolReleaseNotesVm> = set
+        .releases
+        .iter()
+        .map(|release| ToolReleaseNotesVm {
+            version: release.version.clone(),
+            published_at: release.published_at.clone(),
+            url: release.url.clone(),
+            sections: release
+                .parsed
+                .sections
+                .iter()
+                .map(|section| ToolNoteSectionVm {
+                    title: section.title.clone(),
+                    entries: section.entries.clone(),
+                })
+                .collect(),
+            breaking: release
+                .parsed
+                .breaking
+                .iter()
+                .map(|note| ToolBreakingVm {
+                    text: note.text.clone(),
+                    reason: note.reason.clone(),
+                    section: note.section.clone(),
+                })
+                .collect(),
+            raw: release.notes.clone(),
+            parse_empty: release.parsed.sections.is_empty() && !release.notes.trim().is_empty(),
+        })
+        .collect();
+    let breaking_count = releases.iter().map(|release| release.breaking.len()).sum();
+    ToolNotesVm {
+        releases,
+        latest_only: set.latest_only,
+        breaking_count,
+    }
 }
 
 /// The tool's update answer as the card's update row.
@@ -8653,6 +9098,241 @@ mod tests {
         };
         assert!(vm.tools[2].update.state.data().is_some());
         assert!(vm.tools[2].auth.state.error().is_some());
+    }
+
+    #[test]
+    fn review_opens_the_modal_and_loads_notes() {
+        let (mut app, _) = App::boot();
+        seed_available(&mut app, ToolId::GitHub, "2.106.0", "2.106.1");
+        let _ = app.update(Message::ReviewToolUpdate(ToolId::GitHub));
+        assert!(matches!(app.modal, Modal::ToolUpdate(_)));
+        let modal = app.modal_vm().expect("modal");
+        let ModalVm::ToolUpdate(vm) = modal else {
+            panic!("tool modal")
+        };
+        assert!(vm.notes.is_loading());
+        assert!(!vm.can_apply);
+    }
+
+    #[test]
+    fn copy_only_plan_never_starts_a_job() {
+        let (mut app, _) = App::boot();
+        open_modal_with_plan(&mut app, ToolId::GitHub, plan_copy_only());
+        let task = app.update(Message::ApplyToolUpdate(ToolId::GitHub));
+        drop(task);
+        assert!(app.active_job.is_none());
+        assert!(app.notice.is_some());
+    }
+
+    #[test]
+    fn apply_is_blocked_until_notes_load() {
+        let (mut app, _) = App::boot();
+        open_modal_with_plan(&mut app, ToolId::Unity, plan_run());
+        let task = app.update(Message::ApplyToolUpdate(ToolId::Unity));
+        drop(task);
+        assert!(app.active_job.is_none());
+    }
+
+    #[test]
+    fn successful_tool_update_closes_the_modal_and_refreshes_that_tool() {
+        let (mut app, _) = App::boot();
+        open_modal_with_plan(&mut app, ToolId::YouTrack, plan_run());
+        let _ = app.update(Message::ToolNotesLoaded(
+            ToolId::YouTrack,
+            Ok(ToolUpdateRead {
+                notes: Ok(release_set("1.1.0")),
+                plan: plan_run(),
+            }),
+        ));
+        let _ = app.update(Message::ApplyToolUpdate(ToolId::YouTrack));
+        assert!(app.active_job.is_some());
+        let _ = app.handle_finished_job(
+            "tool-update-youtrack".into(),
+            JobState::Succeeded,
+            None,
+            None,
+        );
+        assert!(matches!(app.modal, Modal::None));
+        assert!(app.tool_identity[kind_of(ToolId::YouTrack).index()].loading);
+    }
+
+    /// One tool card with an installed version and an available update: the
+    /// shape a review reads.
+    fn seed_available(app: &mut App, tool: ToolId, current: &str, latest: &str) {
+        let kind = kind_of(tool);
+        app.tool_identity[kind.index()].data = Some(ToolIdentity {
+            kind,
+            installed: true,
+            path: Some(format!("/usr/bin/{}", kind.program_name())),
+            version: Some(current.to_string()),
+            channel: None,
+            detail: None,
+            version_error: None,
+        });
+        app.tool_network[kind.index()].update.data = Some(ToolUpdate::Available {
+            current: current.to_string(),
+            latest: latest.to_string(),
+            release_url: None,
+        });
+    }
+
+    /// Opens the review dialog with a plan in place and the notes not yet
+    /// loaded, so each test decides when the review becomes actionable.
+    fn open_modal_with_plan(app: &mut App, tool: ToolId, plan: ToolUpdatePlan) {
+        seed_available(app, tool, "1.0.0", "1.1.0");
+        app.modal = Modal::ToolUpdate(Box::new(ToolUpdateState {
+            tool,
+            current: "1.0.0".to_string(),
+            target: "1.1.0".to_string(),
+            channel: None,
+            notes: Loadable::default(),
+            plan: Some(plan),
+            plan_loading: false,
+        }));
+    }
+
+    fn plan_run() -> ToolUpdatePlan {
+        ToolUpdatePlan {
+            method: "CLI self-update".to_string(),
+            command: "youtrack update --yes".to_string(),
+            // A harmless executable, never the real CLI: no test may run a
+            // tool mutation.
+            spec: Some(CommandSpec::new(
+                startable_cli(),
+                vec!["update".to_string(), "--yes".to_string()],
+            )),
+            note: None,
+        }
+    }
+
+    fn plan_copy_only() -> ToolUpdatePlan {
+        ToolUpdatePlan {
+            method: "Homebrew".to_string(),
+            command: "brew upgrade gh".to_string(),
+            spec: None,
+            note: Some("The Hub cannot run this upgrade itself.".to_string()),
+        }
+    }
+
+    fn release_set(version: &str) -> ToolReleaseSet {
+        use unity_core::toolchain::notes::{parse_notes, ReleaseStyle};
+        let body = format!("## Fixes\n- Faster in {version}");
+        ToolReleaseSet {
+            releases: vec![unity_core::ToolRelease {
+                version: version.to_string(),
+                tag: format!("v{version}"),
+                url: None,
+                published_at: None,
+                notes: body.clone(),
+                parsed: parse_notes(ReleaseStyle::GitHub, &body),
+            }],
+            latest_only: false,
+        }
+    }
+
+    #[test]
+    fn cached_notes_skip_the_read_and_refresh_clears_the_cache() {
+        let (mut app, _) = App::boot();
+        seed_available(&mut app, ToolId::GitHub, "2.106.0", "2.106.1");
+        let _ = app.update(Message::ReviewToolUpdate(ToolId::GitHub));
+        let _ = app.update(Message::ToolNotesLoaded(
+            ToolId::GitHub,
+            Ok(ToolUpdateRead {
+                notes: Ok(release_set("2.106.1")),
+                plan: plan_run(),
+            }),
+        ));
+        assert!(!app.tool_notes_cache.is_empty());
+
+        // The second review of the same target reuses the cached notes
+        // without starting another read.
+        let _ = app.update(Message::ReviewToolUpdate(ToolId::GitHub));
+        let modal = app.modal_vm().expect("modal");
+        let ModalVm::ToolUpdate(vm) = modal else {
+            panic!("tool modal")
+        };
+        assert!(matches!(vm.notes, LoadState::Ready(_)));
+        assert!(!vm.notes.is_loading());
+
+        let _ = app.update(Message::RefreshToolchain);
+        assert!(app.tool_notes_cache.is_empty());
+    }
+
+    #[test]
+    fn an_unchanged_version_after_a_successful_update_reports_it_once() {
+        let (mut app, _) = App::boot();
+        open_modal_with_plan(&mut app, ToolId::YouTrack, plan_run());
+        let _ = app.update(Message::ToolNotesLoaded(
+            ToolId::YouTrack,
+            Ok(ToolUpdateRead {
+                notes: Ok(release_set("1.1.0")),
+                plan: plan_run(),
+            }),
+        ));
+        let _ = app.update(Message::ApplyToolUpdate(ToolId::YouTrack));
+        assert!(app.pending_tool_update.is_some());
+        let _ = app.handle_finished_job(
+            "tool-update-youtrack".into(),
+            JobState::Succeeded,
+            None,
+            None,
+        );
+
+        // The post-update identity read reports the same version: the job
+        // claimed an upgrade, the CLI did not move.
+        let _ = app.update(Message::ToolIdentityLoaded(
+            ToolId::YouTrack,
+            Ok(installed("youtrack", "1.0.0")),
+        ));
+        assert!(app.pending_tool_update.is_none());
+        assert!(app.notifications.snapshot().iter().any(|entry| {
+            entry.message
+            == "The CLI reported no version change. Check the job log for its upgrade instructions."
+        }));
+
+        // A later read of the same version never repeats the report.
+        let _ = app.update(Message::ToolIdentityLoaded(
+            ToolId::YouTrack,
+            Ok(installed("youtrack", "1.0.0")),
+        ));
+        assert_eq!(
+            app.notifications
+                .snapshot()
+                .iter()
+                .filter(|entry| entry.message.ends_with("upgrade instructions."))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_moved_version_after_a_successful_update_stays_quiet() {
+        let (mut app, _) = App::boot();
+        open_modal_with_plan(&mut app, ToolId::YouTrack, plan_run());
+        let _ = app.update(Message::ToolNotesLoaded(
+            ToolId::YouTrack,
+            Ok(ToolUpdateRead {
+                notes: Ok(release_set("1.1.0")),
+                plan: plan_run(),
+            }),
+        ));
+        let _ = app.update(Message::ApplyToolUpdate(ToolId::YouTrack));
+        let _ = app.handle_finished_job(
+            "tool-update-youtrack".into(),
+            JobState::Succeeded,
+            None,
+            None,
+        );
+        let _ = app.update(Message::ToolIdentityLoaded(
+            ToolId::YouTrack,
+            Ok(installed("youtrack", "1.1.0")),
+        ));
+        assert!(app.pending_tool_update.is_none());
+        assert!(!app
+            .notifications
+            .snapshot()
+            .iter()
+            .any(|entry| entry.message.contains("no version change")));
     }
 
     #[test]
