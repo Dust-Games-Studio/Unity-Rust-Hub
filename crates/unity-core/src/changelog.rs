@@ -1341,6 +1341,64 @@ mod tests {
         assert_eq!(timeline.docs_topic.as_deref(), Some("pipeline cloud-build"));
     }
 
+    const V1_3_0: &str = r#"## 1.3.0
+
+### Breaking changes
+
+- `unity skill install` no longer installs `ui`, `ui-imgui`, `ui-ugui` or `ui-uitk` (use `create-ui`), and three skills have new names: `2d-pixel-perfect` is `configure-2d-pixel-perfect`, `asset-transformer-toolkit` is `import-and-optimize-cad-models`, and `audio-setup-mixers` is `route-audio-to-mixer-groups`.
+
+- `unity pipeline cloud-build targets create` and `targets update` check the whole body against the service's field rules before any request, and fail with exit `2` and every invalid field in `data.fields`.
+
+- With `--json` or `--format ndjson`, `unity command editor dialog`, `unity command editor dialog answer` and `unity command editor lifecycle` return the Editor's own JSON as `data`.
+
+### Security
+
+- `unity doctor` no longer prints the signed-in user's name and email. The json output drops `auth.name` and `auth.email`.
+"#;
+
+    #[test]
+    fn v1_3_0_breaking_entries_and_doctor_output_change_are_flagged() {
+        let parsed = parse_changelog(V1_3_0);
+
+        let skill = parsed
+            .breaking_changes
+            .iter()
+            .find(|change| change.text.contains("configure-2d-pixel-perfect"))
+            .expect("the retired skill entry sits under `### Breaking changes`");
+        assert_eq!(skill.reason, "section marked breaking");
+        assert_eq!(skill.section, "Breaking changes");
+
+        let cloud_build = parsed
+            .breaking_changes
+            .iter()
+            .find(|change| change.text.contains("data.fields"))
+            .expect("the cloud-build preflight entry is breaking");
+        assert!(
+            cloud_build.text.contains("exit 2"),
+            "{}",
+            cloud_build.text
+        );
+
+        let dialog = parsed
+            .breaking_changes
+            .iter()
+            .find(|change| change.text.contains("editor lifecycle"))
+            .expect("the editor dialog/lifecycle entry is breaking");
+        assert!(
+            dialog.text.contains("Editor's own JSON as data"),
+            "{}",
+            dialog.text
+        );
+
+        let doctor = parsed
+            .breaking_changes
+            .iter()
+            .find(|change| change.text.contains("auth.name"))
+            .expect("dropping doctor JSON fields is an output-shape change");
+        assert_eq!(doctor.reason, "behavior or output-shape change");
+        assert_eq!(doctor.section, "Security");
+    }
+
     #[test]
     fn connection_lost_is_recognised_even_without_a_command_span() {
         let signals = classify_entry(
