@@ -7,6 +7,7 @@
 pub mod gh;
 pub mod github;
 pub mod notes;
+pub mod unity;
 pub mod version;
 pub mod youtrack;
 
@@ -14,6 +15,7 @@ mod identity;
 
 pub use github::{ReleaseMeta, ReleaseSelection};
 pub use identity::{ToolCli, ToolKind};
+pub use unity::{ToolRelease, ToolReleaseSet, Toolchain};
 pub use version::{compare_versions, is_newer};
 
 use crate::errors::UnityError;

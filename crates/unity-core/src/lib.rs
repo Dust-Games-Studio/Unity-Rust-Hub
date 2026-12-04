@@ -27,5 +27,6 @@ pub use runner::{
     SkillRefreshOptions, UnityCli,
 };
 pub use toolchain::{
-    AuthState, ToolAccount, ToolAuth, ToolCli, ToolIdentity, ToolKind, ToolUpdate, ToolUpdatePlan,
+    AuthState, ToolAccount, ToolAuth, ToolCli, ToolIdentity, ToolKind, ToolRelease, ToolReleaseSet,
+    ToolUpdate, ToolUpdatePlan, Toolchain,
 };
