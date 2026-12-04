@@ -5,13 +5,14 @@ use unity_hub_model::{
     CheckStatus, EditorModulesVm, InstallCliVm, JobPhase, JobVm, LoadState, ModalVm,
     ModuleOptionVm, NewProjectPreflightState, NewProjectStep, NewProjectVm, Page, PruneCandidateVm,
     PruneEditorsVm, PruneReportVm, RemoveProjectVm, RollbackCliVm, TemplateAuthoringVm,
-    TemplateField, TemplateRowVm, Tone, UiAction, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm,
-    VerifyResultVm,
+    TemplateField, TemplateRowVm, Tone, ToolCommandKindVm, ToolId, ToolNotesVm, ToolReleaseNotesVm,
+    ToolUpdateModalVm, UiAction, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm,
 };
 
 use crate::components::{
     badge, button, caption, checkbox, detail_column, divided, divider, error_text, field_label,
-    hint, icon_button, loading, mono, notice, scroll, text_input, ButtonKind, PICK_LIST_PADDING,
+    hint, icon_button, loading, mono, mono_wrapping, notice, scroll, text_input, ButtonKind,
+    COMPACT, PICK_LIST_PADDING,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -25,15 +26,7 @@ const WIDE_DIALOG_WIDTH: f32 = 760.0;
 pub fn view(modal: &ModalVm) -> Element<'_, UiAction> {
     let card = match modal {
         ModalVm::InstallCli(vm) => install_cli_modal(vm),
-        // Task 11 replaces this placeholder with the real tool update review.
-        ModalVm::ToolUpdate(vm) => dialog(
-            format!("Update {}", vm.name),
-            "Review the release notes before updating.",
-            loading("Loading the toolchain update…"),
-            button("Cancel", ButtonKind::Ghost)
-                .on_press(UiAction::CloseToolUpdate)
-                .into(),
-        ),
+        ModalVm::ToolUpdate(vm) => tool_update_modal(vm),
         ModalVm::EditorModules(vm) => editor_modules_modal(vm),
         ModalVm::UpgradeProject(vm) => upgrade_modal(vm),
         ModalVm::RemoveProject(vm) => remove_project_modal(vm),
@@ -176,6 +169,313 @@ fn install_cli_modal(vm: &InstallCliVm) -> Element<'_, UiAction> {
         body.into(),
         actions.into(),
     )
+}
+
+/// The shared review dialog for a toolchain update.
+///
+/// The notes are the point of the dialog: the update only runs after the
+/// releases between the installed and target versions were read. A plan that
+/// cannot run inside the Hub (a package manager, for example) is still shown
+/// verbatim, but its only action is Copy.
+fn tool_update_modal(vm: &ToolUpdateModalVm) -> Element<'_, UiAction> {
+    let mut body = column![].spacing(18).width(Fill);
+
+    if vm.job_running {
+        body = body.push(notice(
+            Tone::Info,
+            icons::LOADER,
+            column![
+                text("Updating… the CLI is still running.")
+                    .size(font::BODY)
+                    .font(fonts::medium()),
+                hint("The raw log and Cancel are on the job card. Closing this dialog does not stop the job."),
+            ]
+            .spacing(6),
+        ));
+    }
+
+    body = body.push(tool_update_notes(&vm.notes, vm.tool));
+
+    if vm.method.is_some() || vm.command.is_some() {
+        body = body.push(tool_update_command(vm));
+    }
+
+    dialog_sized(
+        WIDE_DIALOG_WIDTH,
+        vm.name.clone(),
+        tool_update_subtitle(vm),
+        body.into(),
+        tool_update_actions(vm),
+    )
+}
+
+/// The version pair plus the notes' own release date and source, when the
+/// controller has them.
+fn tool_update_subtitle(vm: &ToolUpdateModalVm) -> String {
+    let mut subtitle = format!("{} → {}", vm.current, vm.target);
+
+    if let Some(release) = vm.notes.data().and_then(|notes| notes.releases.first()) {
+        if let Some(date) = release.published_at.as_deref() {
+            subtitle.push_str(&format!(" · {} published {date}", release.version));
+        }
+    }
+
+    if let Some(url) = vm.release_url.as_deref() {
+        subtitle.push_str(" · ");
+        subtitle.push_str(short_release_source(url));
+    }
+
+    subtitle
+}
+
+fn short_release_source(url: &str) -> &str {
+    url.strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .unwrap_or(url)
+}
+
+fn tool_update_notes(notes: &LoadState<ToolNotesVm>, tool: ToolId) -> Element<'_, UiAction> {
+    match notes {
+        LoadState::Idle => loading("Reading release notes…"),
+        LoadState::Loading { previous } => {
+            let mut body = column![loading("Reading release notes…")]
+                .spacing(12)
+                .width(Fill);
+            if let Some(notes) = previous {
+                body = body.push(tool_update_notes_ready(notes));
+            }
+            body.into()
+        }
+        LoadState::Failed { error, previous } => {
+            let mut body = column![error_text(error)].spacing(12).width(Fill);
+            body = body.push(
+                icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
+                    .on_press(UiAction::ReviewToolUpdate(tool))
+                    .padding(COMPACT),
+            );
+            if let Some(notes) = previous {
+                body = body.push(tool_update_notes_ready(notes));
+            }
+            body.into()
+        }
+        LoadState::Ready(notes) => tool_update_notes_ready(notes),
+    }
+}
+
+fn tool_update_notes_ready(notes: &ToolNotesVm) -> Element<'_, UiAction> {
+    let mut body = column![].spacing(14).width(Fill);
+
+    if notes.breaking_count > 0 {
+        let mut items = column![].spacing(8).width(Fill);
+        for release in &notes.releases {
+            for item in &release.breaking {
+                items = items.push(
+                    column![
+                        text(item.text.as_str())
+                            .size(font::BODY)
+                            .font(fonts::medium()),
+                        hint(format!("{} · {}", item.section, item.reason)),
+                    ]
+                    .spacing(2)
+                    .width(Fill),
+                );
+            }
+        }
+
+        body = body.push(notice(
+            Tone::Danger,
+            icons::TRIANGLE_ALERT,
+            column![
+                text(format!(
+                    "{} breaking change{}",
+                    notes.breaking_count,
+                    if notes.breaking_count == 1 { "" } else { "s" }
+                ))
+                .size(font::BODY_LARGE)
+                .font(fonts::medium()),
+                items,
+            ]
+            .spacing(8),
+        ));
+    } else {
+        body = body.push(hint("The release notes do not mark a breaking change."));
+    }
+
+    if notes.latest_only {
+        body = body.push(hint(
+            "The target release was not in the fetched notes, so only the newest release is shown.",
+        ));
+    }
+
+    if notes.releases.is_empty() {
+        body = body.push(hint("The release notes contained no readable entries."));
+    } else {
+        let blocks = column(
+            notes
+                .releases
+                .iter()
+                .map(tool_release_block)
+                .collect::<Vec<_>>(),
+        )
+        .spacing(10)
+        .width(Fill);
+        body = body.push(container(scroll(blocks)).max_height(300.0).width(Fill));
+    }
+
+    body.into()
+}
+
+/// One release's grouped notes. A body the parser could not read falls back to
+/// its raw text so nothing is silently hidden.
+fn tool_release_block(release: &ToolReleaseNotesVm) -> Element<'_, UiAction> {
+    let mut header = row![text(release.version.as_str())
+        .size(font::BODY_LARGE)
+        .font(fonts::mono())]
+    .spacing(10)
+    .align_y(Center);
+
+    if let Some(date) = &release.published_at {
+        header = header.push(
+            text(date.as_str())
+                .size(font::SMALL)
+                .style(theme::muted_text),
+        );
+    }
+    if release.parse_empty {
+        header = header.push(badge("raw", Tone::Neutral));
+    }
+    if !release.breaking.is_empty() {
+        header = header.push(badge("breaking", Tone::Danger));
+    }
+
+    let mut content = column![header].spacing(10).width(Fill);
+
+    if release.parse_empty {
+        content = content.push(
+            container(scroll(mono_wrapping(release.raw.as_str())))
+                .max_height(180.0)
+                .width(Fill)
+                .padding(12)
+                .style(theme::inset),
+        );
+    } else if release.sections.is_empty() {
+        content = content.push(hint("This release has no sectioned notes."));
+    } else {
+        for section in &release.sections {
+            let mut entries = column![].spacing(4).width(Fill);
+            for entry in &section.entries {
+                entries = entries.push(
+                    text(format!("• {entry}"))
+                        .size(font::BODY)
+                        .line_height(1.5)
+                        .style(theme::muted_text)
+                        .width(Fill),
+                );
+            }
+            content = content.push(
+                column![caption(section.title.clone()), entries]
+                    .spacing(6)
+                    .width(Fill),
+            );
+        }
+    }
+
+    container(content)
+        .padding(16)
+        .width(Fill)
+        .style(theme::outline)
+        .into()
+}
+
+/// The plan the controller resolved: how it runs and the exact command. A
+/// copy-only plan is never shown with an enabled Update button.
+fn tool_update_command(vm: &ToolUpdateModalVm) -> Element<'_, UiAction> {
+    let mut section = column![].spacing(8).width(Fill);
+
+    if let Some(method) = &vm.method {
+        section = section.push(
+            row![
+                caption("Update method"),
+                text(method.as_str())
+                    .size(font::SMALL)
+                    .style(theme::muted_text),
+            ]
+            .spacing(10)
+            .align_y(Center),
+        );
+    }
+
+    if let Some(command) = &vm.command {
+        let copy_only = vm.command_kind == ToolCommandKindVm::Copy;
+        let mut preview = column![caption(if copy_only {
+            "Command · run it outside the Hub"
+        } else {
+            "Exact command"
+        })]
+        .spacing(8)
+        .width(Fill);
+
+        let mut command_row = row![text(command.as_str())
+            .size(font::MONO)
+            .font(fonts::mono())
+            .line_height(1.5)
+            .width(Fill)]
+        .spacing(12)
+        .align_y(Center);
+
+        if copy_only {
+            command_row = command_row.push(
+                icon_button(icons::COPY, "Copy command", ButtonKind::Secondary)
+                    .on_press(UiAction::CopyToolUpdateCommand(vm.tool))
+                    .padding(COMPACT),
+            );
+        }
+
+        preview = preview.push(
+            container(command_row)
+                .padding([12.0, 14.0])
+                .width(Fill)
+                .style(theme::inset),
+        );
+        section = section.push(preview);
+    }
+
+    if let Some(note) = &vm.command_note {
+        section = section.push(hint(note.as_str()));
+    }
+
+    section.into()
+}
+
+/// Cancel, the release page when there is one, and the primary Update only
+/// when the controller says the notes were read and the plan may run. Every
+/// blocked state leaves the disabled primary in place and names its reason.
+fn tool_update_actions(vm: &ToolUpdateModalVm) -> Element<'_, UiAction> {
+    let mut actions =
+        row![button("Cancel", ButtonKind::Ghost).on_press(UiAction::CloseToolUpdate)].spacing(8);
+
+    if let Some(url) = &vm.release_url {
+        actions = actions.push(
+            icon_button(
+                icons::EXTERNAL_LINK,
+                "Open release page",
+                ButtonKind::Secondary,
+            )
+            .on_press(UiAction::OpenExternalUrl(url.clone())),
+        );
+    }
+
+    actions = actions.push(
+        icon_button(icons::CIRCLE_ARROW_UP, "Update", ButtonKind::Primary)
+            .on_press_maybe(vm.can_apply.then_some(UiAction::ApplyToolUpdate(vm.tool))),
+    );
+
+    let mut footer = column![].spacing(8).align_x(iced::Alignment::End);
+    if let Some(reason) = &vm.blocked_reason {
+        footer = footer.push(hint(reason.as_str()));
+    }
+    footer = footer.push(actions);
+    footer.into()
 }
 
 fn editor_modules_modal(vm: &EditorModulesVm) -> Element<'_, UiAction> {

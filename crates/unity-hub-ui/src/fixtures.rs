@@ -18,8 +18,9 @@ use unity_hub_model::{
     SkillInstallOptionsVm, SkillInstallVm, SkillOutcomeRowVm, SkillOutcomeVm, SkillRunVm, SkillsVm,
     TemplateAuthoringMode, TemplateAuthoringVm, TemplateDetailVm, TemplateFormVm,
     TemplateKindFilter, TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone,
-    ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolCardVm, ToolId, ToolIdentityVm,
-    ToolUpdateInfoVm, ToolUpdateVm, ToolchainVm, UiError, UpdateVm, UpgradeProjectVm,
+    ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm,
+    ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm,
+    ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError, UpdateVm, UpgradeProjectVm,
     VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
 };
 
@@ -337,6 +338,26 @@ pub fn all() -> Vec<Fixture> {
         Fixture {
             name: "Modal · CLI rollback BAD_ARGS",
             view_model: rollback_modal_bad_args(),
+        },
+        Fixture {
+            name: "Toolchain update · breaking changes",
+            view_model: tool_update_breaking(),
+        },
+        Fixture {
+            name: "Toolchain update · copy-only method",
+            view_model: tool_update_copy_only(),
+        },
+        Fixture {
+            name: "Toolchain update · notes error",
+            view_model: tool_update_notes_error(),
+        },
+        Fixture {
+            name: "Toolchain update · raw fallback",
+            view_model: tool_update_raw_fallback(),
+        },
+        Fixture {
+            name: "Toolchain update · running",
+            view_model: tool_update_running(),
         },
         Fixture {
             name: "Job · running",
@@ -908,6 +929,180 @@ fn toolchain_load_error() -> ViewModel {
     };
 
     base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
+}
+
+fn tool_update_modal(tool: ToolId, notes: LoadState<ToolNotesVm>) -> ToolUpdateModalVm {
+    ToolUpdateModalVm {
+        tool,
+        name: match tool {
+            ToolId::Unity => "Unity CLI",
+            ToolId::YouTrack => "YouTrack CLI",
+            ToolId::GitHub => "GitHub CLI",
+        }
+        .to_string(),
+        current: "1.0.0".to_string(),
+        target: "1.0.1".to_string(),
+        notes,
+        method: Some("unity self-update".to_string()),
+        command: Some("unity self-update --yes --format ndjson".to_string()),
+        command_kind: ToolCommandKindVm::Run,
+        command_note: None,
+        release_url: Some("https://github.com/unity-cli/unity/releases".to_string()),
+        can_apply: true,
+        blocked_reason: None,
+        job_running: false,
+    }
+}
+
+fn tool_update_view(modal: ToolUpdateModalVm) -> ViewModel {
+    let mut vm = toolchain();
+    vm.modal = Some(ModalVm::ToolUpdate(Box::new(modal)));
+    vm
+}
+
+fn simple_tool_notes(version: &str, published_at: &str) -> ToolNotesVm {
+    ToolNotesVm {
+        releases: vec![ToolReleaseNotesVm {
+            version: version.to_string(),
+            published_at: Some(published_at.to_string()),
+            url: None,
+            sections: vec![ToolNoteSectionVm {
+                title: "Fixed".to_string(),
+                entries: vec!["The CLI no longer retries a failed download twice.".to_string()],
+            }],
+            breaking: Vec::new(),
+            raw: String::new(),
+            parse_empty: false,
+        }],
+        latest_only: false,
+        breaking_count: 0,
+    }
+}
+
+fn tool_update_breaking() -> ViewModel {
+    let notes = ToolNotesVm {
+        releases: vec![ToolReleaseNotesVm {
+            version: "1.0.1".to_string(),
+            published_at: Some("2026-11-20".to_string()),
+            url: Some("https://github.com/unity-cli/unity/releases/tag/v1.0.1".to_string()),
+            sections: vec![
+                ToolNoteSectionVm {
+                    title: "Added".to_string(),
+                    entries: vec![
+                        "`unity toolchain status` reports every companion CLI.".to_string()
+                    ],
+                },
+                ToolNoteSectionVm {
+                    title: "Changed".to_string(),
+                    entries: vec![
+                        "`.unityrc` now defaults to strict mode.".to_string(),
+                        "`unity editors install` prints the resolved architecture.".to_string(),
+                    ],
+                },
+            ],
+            breaking: vec![ToolBreakingVm {
+                text: "`.unityrc` defaults to strict mode".to_string(),
+                reason: "Unknown keys now fail the command instead of being ignored.".to_string(),
+                section: "Changed".to_string(),
+            }],
+            raw: "## Added\n\n- `unity toolchain status` reports every companion CLI.".to_string(),
+            parse_empty: false,
+        }],
+        latest_only: false,
+        breaking_count: 1,
+    };
+
+    tool_update_view(tool_update_modal(ToolId::Unity, LoadState::Ready(notes)))
+}
+
+fn tool_update_copy_only() -> ViewModel {
+    let mut modal = tool_update_modal(
+        ToolId::YouTrack,
+        LoadState::Ready(simple_tool_notes("2026.1.2", "2026-11-18")),
+    );
+    modal.current = "2026.1.1".to_string();
+    modal.target = "2026.1.2".to_string();
+    modal.method = Some("pacman (installed by the system package manager)".to_string());
+    modal.command = Some("sudo pacman -Syu youtrack-cli".to_string());
+    modal.command_kind = ToolCommandKindVm::Copy;
+    modal.command_note = Some(
+        "The Hub does not run sudo or package-manager upgrades; copy this command and run it in a terminal."
+            .to_string(),
+    );
+    modal.release_url = Some("https://github.com/JetBrains/youtrack-cli/releases".to_string());
+    modal.can_apply = false;
+    modal.blocked_reason = Some(
+        "The update is managed by pacman, so there is nothing for the Hub to run.".to_string(),
+    );
+
+    tool_update_view(modal)
+}
+
+fn tool_update_notes_error() -> ViewModel {
+    let mut modal = tool_update_modal(
+        ToolId::GitHub,
+        LoadState::Failed {
+            error: UiError {
+                code: "NETWORK_UNREACHABLE".to_string(),
+                message: "The release notes could not be fetched.".to_string(),
+                detail: Some(
+                    "The update stays blocked until the notes load; retry when the connection is back."
+                        .to_string(),
+                ),
+                action: None,
+            },
+            previous: None,
+        },
+    );
+    modal.current = "2.106.0".to_string();
+    modal.target = "2.106.1".to_string();
+    modal.release_url = Some("https://github.com/cli/cli/releases".to_string());
+    modal.can_apply = false;
+    modal.blocked_reason =
+        Some("Release notes failed to load, so the update stays blocked.".to_string());
+
+    tool_update_view(modal)
+}
+
+fn tool_update_raw_fallback() -> ViewModel {
+    let mut modal = tool_update_modal(
+        ToolId::GitHub,
+        LoadState::Ready(ToolNotesVm {
+            releases: vec![ToolReleaseNotesVm {
+                version: "2.106.1".to_string(),
+                published_at: Some("2026-11-12".to_string()),
+                url: Some(
+                    "https://github.com/cli/cli/releases/tag/v2.106.1".to_string(),
+                ),
+                sections: Vec::new(),
+                breaking: Vec::new(),
+                raw: "gh 2.106.1\n\nThis release fixes a panic when the token cache is unreadable.\n\nView the full changelog at https://github.com/cli/cli/releases/tag/v2.106.1"
+                    .to_string(),
+                parse_empty: true,
+            }],
+            latest_only: true,
+            breaking_count: 0,
+        }),
+    );
+    modal.current = "2.106.0".to_string();
+    modal.target = "2.106.1".to_string();
+    modal.method = Some("gh upgrade".to_string());
+    modal.command = Some("gh upgrade".to_string());
+    modal.release_url = Some("https://github.com/cli/cli/releases".to_string());
+
+    tool_update_view(modal)
+}
+
+fn tool_update_running() -> ViewModel {
+    let mut modal = tool_update_modal(
+        ToolId::Unity,
+        LoadState::Ready(simple_tool_notes("1.0.1", "2026-11-20")),
+    );
+    modal.job_running = true;
+    modal.can_apply = false;
+    modal.blocked_reason = Some("A job is already running.".to_string());
+
+    tool_update_view(modal)
 }
 
 fn error_actionable() -> ViewModel {
@@ -2980,6 +3175,41 @@ mod tests {
         ] {
             assert!(names.contains(&name), "missing {name}");
         }
+    }
+
+    #[test]
+    fn tool_update_fixtures_cover_breaking_copy_only_and_errors() {
+        let names: Vec<_> = all().into_iter().map(|f| f.name).collect();
+        for name in [
+            "Toolchain update · breaking changes",
+            "Toolchain update · copy-only method",
+            "Toolchain update · notes error",
+            "Toolchain update · raw fallback",
+        ] {
+            assert!(names.contains(&name), "missing {name}");
+        }
+    }
+
+    #[test]
+    fn tool_update_fixtures_carry_the_decided_states() {
+        let copy_only = fixture("Toolchain update · copy-only method");
+        let Some(ModalVm::ToolUpdate(copy_only)) = copy_only.modal else {
+            panic!("the copy-only fixture needs the update modal")
+        };
+        assert_eq!(copy_only.command_kind, ToolCommandKindVm::Copy);
+        assert!(!copy_only.can_apply);
+        assert!(copy_only
+            .command
+            .as_deref()
+            .is_some_and(|command| command.contains("sudo pacman")));
+
+        let running = fixture("Toolchain update · running");
+        let Some(ModalVm::ToolUpdate(running)) = running.modal else {
+            panic!("the running fixture needs the update modal")
+        };
+        assert!(running.job_running);
+        assert!(!running.can_apply);
+        assert!(running.blocked_reason.is_some());
     }
 
     #[test]
