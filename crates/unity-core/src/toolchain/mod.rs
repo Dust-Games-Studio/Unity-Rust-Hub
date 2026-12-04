@@ -4,8 +4,10 @@
 //! GitHub CLI) the same way it inspects Unity itself: run a documented command,
 //! keep the raw text, and never guess a version or an account.
 
-// The YouTrack and GitHub adapters in follow-up commits are the first users of
-// the version parsers; until they land the test module is the only caller.
+pub mod youtrack;
+
+// The GitHub adapter in a follow-up commit is the remaining user of the gh
+// version parser; until it lands `parse_gh_version` has no caller.
 #[allow(dead_code)]
 mod identity;
 
