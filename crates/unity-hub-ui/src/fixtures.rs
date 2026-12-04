@@ -17,8 +17,10 @@ use unity_hub_model::{
     RunningEditorVm, SectionKind, SettingsVm, ShellVm, SkillClientVm, SkillForceVm,
     SkillInstallOptionsVm, SkillInstallVm, SkillOutcomeRowVm, SkillOutcomeVm, SkillRunVm, SkillsVm,
     TemplateAuthoringMode, TemplateAuthoringVm, TemplateDetailVm, TemplateFormVm,
-    TemplateKindFilter, TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone, UiError,
-    UpdateVm, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
+    TemplateKindFilter, TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone,
+    ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolCardVm, ToolId, ToolIdentityVm,
+    ToolUpdateInfoVm, ToolUpdateVm, ToolchainVm, UiError, UpdateVm, UpgradeProjectVm,
+    VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
 };
 
 pub struct Fixture {
@@ -43,6 +45,30 @@ pub fn all() -> Vec<Fixture> {
         Fixture {
             name: "Overview · CLI update flow",
             view_model: overview_update_flow(),
+        },
+        Fixture {
+            name: "Toolchain · three tools",
+            view_model: toolchain(),
+        },
+        Fixture {
+            name: "Toolchain · one missing",
+            view_model: toolchain_one_missing(),
+        },
+        Fixture {
+            name: "Toolchain · update available",
+            view_model: toolchain_update_available(),
+        },
+        Fixture {
+            name: "Toolchain · auth attention",
+            view_model: toolchain_auth_attention(),
+        },
+        Fixture {
+            name: "Toolchain · loading",
+            view_model: toolchain_loading(),
+        },
+        Fixture {
+            name: "Toolchain · load error",
+            view_model: toolchain_load_error(),
         },
         Fixture {
             name: "Error · actionable (retry)",
@@ -562,6 +588,326 @@ fn overview_update_flow() -> ViewModel {
         overview.update_flow = update_flow_ready();
     }
     vm
+}
+
+fn tool_path(id: ToolId) -> &'static str {
+    match id {
+        ToolId::Unity => "/home/ada/.local/bin/unity",
+        ToolId::YouTrack => "/usr/bin/youtrack",
+        ToolId::GitHub => "/usr/bin/gh",
+    }
+}
+
+fn installed_identity(id: ToolId, version: &str) -> ToolIdentityVm {
+    ToolIdentityVm {
+        installed: true,
+        path: Some(tool_path(id).to_string()),
+        version: Some(version.to_string()),
+        channel: None,
+        detail: None,
+        version_error: None,
+    }
+}
+
+fn signed_in_account(id: ToolId) -> ToolAuthRowVm {
+    let (host, login, detail) = match id {
+        ToolId::Unity => (
+            "unity.com",
+            "ada@example.com",
+            Some("Unity Pro license active"),
+        ),
+        ToolId::YouTrack => (
+            "youtrack.example.com",
+            "ada",
+            Some("Default YouTrack connection"),
+        ),
+        ToolId::GitHub => ("github.com", "ada", None),
+    };
+
+    ToolAuthRowVm {
+        host: host.to_string(),
+        login: login.to_string(),
+        active: true,
+        status: "authenticated".to_string(),
+        tone: Tone::Success,
+        detail: detail.map(str::to_string),
+    }
+}
+
+fn tool_auth(accounts: Vec<ToolAuthRowVm>) -> ToolAuthVm {
+    ToolAuthVm {
+        state: LoadState::Ready(ToolAuthInfoVm {
+            configured: !accounts.is_empty(),
+            accounts,
+        }),
+    }
+}
+
+fn up_to_date_update(latest: &str) -> ToolUpdateVm {
+    ToolUpdateVm {
+        state: LoadState::Ready(ToolUpdateInfoVm::UpToDate {
+            latest: latest.to_string(),
+            release_url: None,
+        }),
+        can_review: true,
+        review_label: "Review latest notes".to_string(),
+    }
+}
+
+fn available_update(current: &str, latest: &str) -> ToolUpdateVm {
+    ToolUpdateVm {
+        state: LoadState::Ready(ToolUpdateInfoVm::Available {
+            current: current.to_string(),
+            latest: latest.to_string(),
+            release_url: None,
+        }),
+        can_review: true,
+        review_label: "Review update".to_string(),
+    }
+}
+
+fn tool_card(
+    id: ToolId,
+    name: &str,
+    summary: &str,
+    version: &str,
+    sign_in_command: &str,
+) -> ToolCardVm {
+    ToolCardVm {
+        id,
+        name: name.to_string(),
+        summary: summary.to_string(),
+        identity: LoadState::Ready(installed_identity(id, version)),
+        update: up_to_date_update(version),
+        auth: tool_auth(vec![signed_in_account(id)]),
+        release_url: None,
+        install_command: None,
+        sign_in_command: sign_in_command.to_string(),
+    }
+}
+
+fn tool_cards() -> Vec<ToolCardVm> {
+    vec![
+        tool_card(
+            ToolId::Unity,
+            "Unity CLI",
+            "The Unity CLI this Hub drives: editors, projects, templates, and skills.",
+            "1.0.0",
+            "unity auth login",
+        ),
+        tool_card(
+            ToolId::YouTrack,
+            "YouTrack CLI",
+            "The issue-tracking companion the Unity CLI shells out to.",
+            "2026.1.1",
+            "youtrack auth login",
+        ),
+        tool_card(
+            ToolId::GitHub,
+            "GitHub CLI",
+            "Reads release notes and sign-in state for companion updates.",
+            "2.106.0",
+            "gh auth login",
+        ),
+    ]
+}
+
+fn toolchain_vm(tools: Vec<ToolCardVm>) -> ToolchainVm {
+    let installed = tools
+        .iter()
+        .filter(|card| card.identity.data().is_some_and(|row| row.installed))
+        .count();
+    let updates = tools
+        .iter()
+        .filter(|card| {
+            matches!(
+                card.update.state.data(),
+                Some(ToolUpdateInfoVm::Available { .. })
+            )
+        })
+        .count();
+    let auth_attention = tools
+        .iter()
+        .filter(|card| {
+            card.auth.state.data().is_some_and(|info| {
+                info.accounts
+                    .iter()
+                    .any(|row| row.tone == Tone::Warning || row.tone == Tone::Danger)
+            })
+        })
+        .count();
+
+    ToolchainVm {
+        tools,
+        installed,
+        updates,
+        auth_attention,
+        job_running: false,
+    }
+}
+
+fn toolchain() -> ViewModel {
+    let mut tools = tool_cards();
+    if let LoadState::Ready(identity) = &mut tools[0].identity {
+        identity.channel = Some("stable".to_string());
+        identity.detail = Some("Resolved from PATH".to_string());
+    }
+
+    base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
+}
+
+fn toolchain_one_missing() -> ViewModel {
+    let mut tools = tool_cards();
+    tools[1].identity = LoadState::Ready(ToolIdentityVm {
+        installed: false,
+        path: None,
+        version: None,
+        channel: None,
+        detail: None,
+        version_error: None,
+    });
+    tools[1].install_command =
+        Some("curl -fsSL https://jb.gg/youtrack-cli/install | bash".to_string());
+    tools[1].update = ToolUpdateVm {
+        state: LoadState::Idle,
+        can_review: false,
+        review_label: "No update check yet".to_string(),
+    };
+    tools[1].auth = ToolAuthVm {
+        state: LoadState::Ready(ToolAuthInfoVm {
+            configured: false,
+            accounts: Vec::new(),
+        }),
+    };
+
+    base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
+}
+
+fn toolchain_update_available() -> ViewModel {
+    let mut tools = tool_cards();
+    tools[2].update = available_update("2.106.0", "2.106.1");
+    tools[2].release_url = Some("https://github.com/cli/cli/releases".to_string());
+
+    base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
+}
+
+fn toolchain_auth_attention() -> ViewModel {
+    let mut tools = tool_cards();
+    tools[1].auth = tool_auth(vec![ToolAuthRowVm {
+        host: "youtrack.example.com".to_string(),
+        login: "ada".to_string(),
+        active: true,
+        status: "invalid".to_string(),
+        tone: Tone::Danger,
+        detail: Some("The saved token was rejected. Run `youtrack auth login`.".to_string()),
+    }]);
+
+    base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
+}
+
+fn toolchain_loading() -> ViewModel {
+    let mut tools = tool_cards();
+    tools[0].identity = LoadState::Loading { previous: None };
+    tools[0].update = ToolUpdateVm {
+        state: LoadState::Loading { previous: None },
+        can_review: false,
+        review_label: "Checking for updates".to_string(),
+    };
+    tools[0].auth = ToolAuthVm {
+        state: LoadState::Loading { previous: None },
+    };
+
+    tools[1].identity = LoadState::Loading {
+        previous: Some(installed_identity(ToolId::YouTrack, "2026.1.1")),
+    };
+    tools[1].update = ToolUpdateVm {
+        state: LoadState::Loading {
+            previous: Some(ToolUpdateInfoVm::UpToDate {
+                latest: "2026.1.1".to_string(),
+                release_url: None,
+            }),
+        },
+        can_review: true,
+        review_label: "Review latest notes".to_string(),
+    };
+    tools[1].auth = ToolAuthVm {
+        state: LoadState::Loading {
+            previous: Some(ToolAuthInfoVm {
+                configured: true,
+                accounts: vec![signed_in_account(ToolId::YouTrack)],
+            }),
+        },
+    };
+
+    tools[2].update = ToolUpdateVm {
+        state: LoadState::Loading {
+            previous: Some(ToolUpdateInfoVm::Available {
+                current: "2.106.0".to_string(),
+                latest: "2.106.1".to_string(),
+                release_url: None,
+            }),
+        },
+        can_review: true,
+        review_label: "Review update".to_string(),
+    };
+    tools[2].auth = ToolAuthVm {
+        state: LoadState::Loading { previous: None },
+    };
+
+    base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
+}
+
+fn toolchain_load_error() -> ViewModel {
+    let mut tools = tool_cards();
+    tools[0].identity = LoadState::Failed {
+        error: UiError {
+            code: "UNEXPECTED_OUTPUT".to_string(),
+            message: "The Unity CLI version could not be read.".to_string(),
+            detail: Some("The CLI answered with output this app does not understand.".to_string()),
+            action: None,
+        },
+        previous: None,
+    };
+    tools[1].identity = LoadState::Ready(ToolIdentityVm {
+        version: None,
+        version_error: Some(UiError {
+            code: "VERSION_PROBE_FAILED".to_string(),
+            message: "The YouTrack CLI is installed but did not report a version.".to_string(),
+            detail: None,
+            action: None,
+        }),
+        ..installed_identity(ToolId::YouTrack, "2026.1.1")
+    });
+    tools[1].update = ToolUpdateVm {
+        state: LoadState::Failed {
+            error: UiError {
+                code: "NETWORK_UNREACHABLE".to_string(),
+                message: "The update check could not reach the YouTrack release server."
+                    .to_string(),
+                detail: Some("Retry when the connection is back.".to_string()),
+                action: None,
+            },
+            previous: Some(ToolUpdateInfoVm::UpToDate {
+                latest: "2026.1.1".to_string(),
+                release_url: None,
+            }),
+        },
+        can_review: false,
+        review_label: "Retry the update check".to_string(),
+    };
+    tools[2].auth = ToolAuthVm {
+        state: LoadState::Failed {
+            error: UiError {
+                code: "AUTH_FAILED".to_string(),
+                message: "The GitHub CLI sign-in state could not be read.".to_string(),
+                detail: Some("No keyring is available in this session.".to_string()),
+                action: None,
+            },
+            previous: None,
+        },
+    };
+
+    base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
 }
 
 fn error_actionable() -> ViewModel {
@@ -2622,6 +2968,29 @@ mod tests {
             .find(|fixture| fixture.name == name)
             .map(|fixture| fixture.view_model)
             .unwrap_or_else(|| panic!("missing fixture: {name}"))
+    }
+
+    #[test]
+    fn toolchain_fixtures_cover_the_three_cards_and_states() {
+        let names: Vec<_> = all().into_iter().map(|f| f.name).collect();
+        for name in [
+            "Toolchain · three tools",
+            "Toolchain · one missing",
+            "Toolchain · update available",
+        ] {
+            assert!(names.contains(&name), "missing {name}");
+        }
+    }
+
+    #[test]
+    fn toolchain_fixture_has_three_tools() {
+        let vm = fixture("Toolchain · three tools");
+        let PageVm::Toolchain(page) = vm.page else {
+            panic!("toolchain")
+        };
+        assert_eq!(page.tools.len(), 3);
+        assert_eq!(page.tools[0].id, ToolId::Unity);
+        assert_eq!(page.tools[2].id, ToolId::GitHub);
     }
 
     fn only_entry(view_model: &ViewModel) -> &NotificationVm {

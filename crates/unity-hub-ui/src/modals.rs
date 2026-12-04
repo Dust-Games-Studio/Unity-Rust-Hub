@@ -25,6 +25,15 @@ const WIDE_DIALOG_WIDTH: f32 = 760.0;
 pub fn view(modal: &ModalVm) -> Element<'_, UiAction> {
     let card = match modal {
         ModalVm::InstallCli(vm) => install_cli_modal(vm),
+        // Task 11 replaces this placeholder with the real tool update review.
+        ModalVm::ToolUpdate(vm) => dialog(
+            format!("Update {}", vm.name),
+            "Review the release notes before updating.",
+            loading("Loading the toolchain update…"),
+            button("Cancel", ButtonKind::Ghost)
+                .on_press(UiAction::CloseToolUpdate)
+                .into(),
+        ),
         ModalVm::EditorModules(vm) => editor_modules_modal(vm),
         ModalVm::UpgradeProject(vm) => upgrade_modal(vm),
         ModalVm::RemoveProject(vm) => remove_project_modal(vm),

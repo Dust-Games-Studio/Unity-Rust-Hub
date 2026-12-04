@@ -1,0 +1,355 @@
+use iced::widget::{column, container, row, space};
+use iced::{Center, Element, Fill};
+
+use unity_hub_model::{
+    LoadState, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolCardVm, ToolIdentityVm, ToolUpdateInfoVm,
+    ToolchainVm, UiAction,
+};
+
+use crate::components::{
+    badge, button, caption, card_with, detail_column, detail_mono, divider, empty, error_text,
+    hint, icon_button, loading, mono, page_header, refresh_button, stat_strip, status_label,
+    ButtonKind, COMPACT,
+};
+use crate::fonts;
+use crate::icons;
+use crate::theme;
+use crate::tokens::{font, spacing};
+use crate::ui::text;
+
+pub fn view(vm: &ToolchainVm) -> Element<'_, UiAction> {
+    column![
+        page_header(
+            "Toolchain",
+            "Version, updates, and sign-in state for the CLIs this Hub drives.",
+            Some(refresh_button()),
+        ),
+        summary(vm),
+        cards(vm),
+    ]
+    .spacing(spacing::SECTION)
+    .into()
+}
+
+fn summary(vm: &ToolchainVm) -> Element<'_, UiAction> {
+    stat_strip(vec![
+        (
+            format!("{} of {}", vm.installed, vm.tools.len()),
+            "Tools installed".to_string(),
+            None,
+        ),
+        (
+            vm.updates.to_string(),
+            "Updates available".to_string(),
+            (vm.updates > 0).then_some(Tone::Warning),
+        ),
+        (
+            vm.auth_attention.to_string(),
+            "Sign-in needs attention".to_string(),
+            (vm.auth_attention > 0).then_some(Tone::Danger),
+        ),
+    ])
+}
+
+fn cards(vm: &ToolchainVm) -> Element<'_, UiAction> {
+    let mut cards = column![].spacing(spacing::SECTION).width(Fill);
+    for tool in &vm.tools {
+        cards = cards.push(tool_card(tool, vm.job_running));
+    }
+    cards.into()
+}
+
+fn tool_card<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, UiAction> {
+    let mut body = column![text(tool.summary.as_str())
+        .size(font::BODY)
+        .style(theme::muted_text),]
+    .spacing(spacing::CARD_GAP)
+    .width(Fill);
+
+    body = body.push(identity_section(tool));
+    body = body.push(divider());
+    body = body.push(update_section(tool, job_running));
+    body = body.push(divider());
+    body = body.push(auth_section(tool));
+
+    card_with(tool.name.as_str(), trailing(tool), body.into())
+}
+
+/// The card header badges: the tool's version and its installed state.
+fn trailing(tool: &ToolCardVm) -> Element<'static, UiAction> {
+    let (version, status) = match &tool.identity {
+        LoadState::Idle => (
+            badge("Not checked", Tone::Neutral),
+            status_label("unknown", Tone::Neutral),
+        ),
+        LoadState::Loading { .. } => (
+            badge("Checking…", Tone::Neutral),
+            status_label("reading version", Tone::Neutral),
+        ),
+        LoadState::Failed { .. } => (
+            badge("Unknown", Tone::Neutral),
+            status_label("unavailable", Tone::Danger),
+        ),
+        LoadState::Ready(identity) if identity.version_error.is_some() => (
+            badge(
+                identity
+                    .version
+                    .clone()
+                    .unwrap_or_else(|| "Unknown".to_string()),
+                Tone::Neutral,
+            ),
+            status_label("version unavailable", Tone::Warning),
+        ),
+        LoadState::Ready(identity) if identity.installed => (
+            badge(
+                identity
+                    .version
+                    .clone()
+                    .unwrap_or_else(|| "Unknown".to_string()),
+                Tone::Neutral,
+            ),
+            status_label("installed", Tone::Success),
+        ),
+        LoadState::Ready(_) => (
+            badge("Not installed", Tone::Neutral),
+            status_label("not installed", Tone::Danger),
+        ),
+    };
+
+    row![version, status].spacing(8).align_y(Center).into()
+}
+
+fn identity_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {
+    match &tool.identity {
+        LoadState::Idle => loading("Reading version…"),
+        LoadState::Loading { previous } => {
+            let mut body = column![loading("Reading version…")].spacing(12);
+            if let Some(identity) = previous {
+                body = body.push(identity_ready(tool, identity));
+            }
+            body.into()
+        }
+        LoadState::Failed { error, previous } => {
+            let mut body = column![error_text(error)].spacing(12);
+            if let Some(identity) = previous {
+                body = body.push(identity_ready(tool, identity));
+            }
+            body = body.push(retry_button());
+            body.into()
+        }
+        LoadState::Ready(identity) => identity_ready(tool, identity),
+    }
+}
+
+fn identity_ready<'a>(tool: &'a ToolCardVm, identity: &'a ToolIdentityVm) -> Element<'a, UiAction> {
+    if !identity.installed {
+        let mut body = column![empty(
+            "Not installed",
+            "This Hub reads the tool from PATH. Install it, then refresh this page to see its version.",
+        )]
+        .spacing(12)
+        .width(Fill);
+
+        if let Some(command) = &tool.install_command {
+            body = body.push(install_command_row(command));
+        }
+
+        return body.into();
+    }
+
+    let version = identity.version.as_deref().unwrap_or("Not reported");
+    let path = identity.path.as_deref().unwrap_or("Not reported");
+    let mut body = column![
+        row![
+            detail_column("Version", version),
+            detail_column(
+                "Channel",
+                identity.channel.as_deref().unwrap_or("Not reported"),
+            ),
+        ]
+        .spacing(24),
+        detail_mono("Path", path),
+    ]
+    .spacing(14)
+    .width(Fill);
+
+    if let Some(detail) = &identity.detail {
+        body = body.push(hint(detail.as_str()));
+    }
+    if let Some(error) = &identity.version_error {
+        body = body.push(error_text(error));
+    }
+
+    body.into()
+}
+
+fn install_command_row<'a>(command: &'a str) -> Element<'a, UiAction> {
+    row![
+        container(mono(command)).width(Fill),
+        icon_button(icons::COPY, "Copy install command", ButtonKind::Secondary)
+            .on_press(UiAction::CopyText(command.to_string()))
+            .padding(COMPACT),
+    ]
+    .spacing(12)
+    .align_y(Center)
+    .into()
+}
+
+fn retry_button() -> Element<'static, UiAction> {
+    icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
+        .on_press(UiAction::RefreshToolchain)
+        .padding(COMPACT)
+        .into()
+}
+
+fn update_section<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, UiAction> {
+    match &tool.update.state {
+        LoadState::Idle => column![caption("Update"), hint("The update check has not run yet."),]
+            .spacing(8)
+            .into(),
+        LoadState::Loading { previous } => {
+            let mut body = column![caption("Update"), loading("Checking for updates…")].spacing(8);
+            if let Some(info) = previous {
+                body = body.push(update_ready(tool, info, job_running));
+            }
+            body.into()
+        }
+        LoadState::Failed { error, previous } => {
+            let mut body = column![caption("Update"), error_text(error)].spacing(8);
+            if let Some(info) = previous {
+                body = body.push(update_ready(tool, info, job_running));
+            }
+            body = body.push(retry_button());
+            body.into()
+        }
+        LoadState::Ready(info) => update_ready(tool, info, job_running),
+    }
+}
+
+fn update_ready<'a>(
+    tool: &'a ToolCardVm,
+    info: &'a ToolUpdateInfoVm,
+    job_running: bool,
+) -> Element<'a, UiAction> {
+    match info {
+        ToolUpdateInfoVm::UpToDate { latest, .. } => row![
+            caption("Update"),
+            badge("Up to date", Tone::Success),
+            text(format!("Latest {latest}"))
+                .size(font::SMALL)
+                .style(theme::muted_text),
+        ]
+        .spacing(10)
+        .align_y(Center)
+        .into(),
+        ToolUpdateInfoVm::Available {
+            current, latest, ..
+        } => {
+            let review = button("Review update", ButtonKind::Secondary)
+                .on_press_maybe(
+                    (tool.update.can_review && !job_running)
+                        .then_some(UiAction::ReviewToolUpdate(tool.id)),
+                )
+                .padding(COMPACT);
+
+            row![
+                caption("Update"),
+                badge("Update available", Tone::Warning),
+                text(format!("{current} → {latest}"))
+                    .size(font::SMALL)
+                    .font(fonts::mono())
+                    .style(theme::muted_text),
+                space().width(Fill),
+                review,
+            ]
+            .spacing(10)
+            .align_y(Center)
+            .into()
+        }
+    }
+}
+
+fn auth_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {
+    match &tool.auth.state {
+        LoadState::Idle => column![
+            caption("Sign-in"),
+            hint("The sign-in state has not been read yet."),
+        ]
+        .spacing(8)
+        .into(),
+        LoadState::Loading { previous } => {
+            let mut body =
+                column![caption("Sign-in"), loading("Reading sign-in state…")].spacing(8);
+            if let Some(info) = previous {
+                body = body.push(auth_ready(tool, info));
+            }
+            body.into()
+        }
+        LoadState::Failed { error, previous } => {
+            let mut body = column![caption("Sign-in"), error_text(error)].spacing(8);
+            if let Some(info) = previous {
+                body = body.push(auth_ready(tool, info));
+            }
+            body = body.push(retry_button());
+            body.into()
+        }
+        LoadState::Ready(info) => auth_ready(tool, info),
+    }
+}
+
+fn auth_ready<'a>(tool: &'a ToolCardVm, info: &'a ToolAuthInfoVm) -> Element<'a, UiAction> {
+    let mut body = column![caption("Sign-in")].spacing(8).width(Fill);
+
+    if info.accounts.is_empty() {
+        body = body.push(
+            row![
+                status_label("Not signed in", Tone::Neutral),
+                space().width(Fill),
+                icon_button(icons::COPY, "Copy sign-in command", ButtonKind::Secondary)
+                    .on_press(UiAction::CopyText(tool.sign_in_command.clone()))
+                    .padding(COMPACT),
+            ]
+            .spacing(12)
+            .align_y(Center),
+        );
+        body = body.push(hint(format!(
+            "Sign in with `{}`. The app never runs it for you.",
+            tool.sign_in_command
+        )));
+    } else {
+        for account in &info.accounts {
+            body = body.push(account_row(account));
+        }
+    }
+
+    body.into()
+}
+
+fn account_row(account: &ToolAuthRowVm) -> Element<'_, UiAction> {
+    let mut details = column![row![
+        text(account.host.as_str())
+            .size(font::BODY_LARGE)
+            .font(fonts::medium()),
+        text(account.login.as_str())
+            .size(font::SMALL)
+            .style(theme::faint_text),
+    ]
+    .spacing(8)
+    .align_y(Center)]
+    .spacing(3)
+    .width(Fill);
+
+    if let Some(detail) = &account.detail {
+        details = details.push(hint(detail.as_str()));
+    }
+
+    let mut line = row![status_label(account.status.clone(), account.tone), details]
+        .spacing(12)
+        .align_y(iced::Alignment::Start);
+
+    if account.active {
+        line = line.push(badge("active", Tone::Success));
+    }
+
+    line.into()
+}

@@ -492,6 +492,7 @@ fn job_phase_label(phase: JobPhase) -> &'static str {
 fn page_icon(page: Page) -> char {
     match page {
         Page::Overview => icons::DASHBOARD,
+        Page::Toolchain => icons::TERMINAL,
         Page::Editors => icons::BOX,
         Page::Projects => icons::FOLDERS,
         Page::Templates => icons::PACKAGE,
@@ -506,6 +507,7 @@ fn page_icon(page: Page) -> char {
 pub fn page_label(page: Page) -> &'static str {
     match page {
         Page::Overview => "Overview",
+        Page::Toolchain => "Toolchain",
         Page::Editors => "Editors",
         Page::Projects => "Projects",
         Page::Templates => "Templates",

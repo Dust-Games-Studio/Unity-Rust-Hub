@@ -11,10 +11,12 @@ pub mod projects;
 pub mod settings;
 pub mod skills;
 pub mod templates;
+pub mod toolchain;
 
 pub fn view(page: &PageVm) -> Element<'_, UiAction> {
     match page {
         PageVm::Overview(vm) => overview::view(vm),
+        PageVm::Toolchain(vm) => toolchain::view(vm),
         PageVm::Editors(vm) => editors::view(vm),
         PageVm::Projects(vm) => projects::view(vm),
         PageVm::Templates(vm) => templates::view(vm),
