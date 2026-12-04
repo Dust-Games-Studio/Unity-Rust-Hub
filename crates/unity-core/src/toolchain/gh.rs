@@ -55,15 +55,38 @@ pub fn auth(cli: &ToolCli) -> Result<ToolAuth, UnityError> {
     let program = cli.resolve().ok_or_else(|| cli_not_found(cli))?;
     let output = run_raw_spec(&auth_spec_at(&program), AUTH_TIMEOUT)?;
     if output.stdout.trim().is_empty() {
-        return Err(command_failed("GH_AUTH_FAILED", "account status", &output));
+        return Err(auth_failed(&output));
     }
     match parse_auth_json(&output.stdout) {
         Ok(auth) => Ok(auth),
         // A nonzero exit with unreadable output is the command's failure, not
         // the app's; keep the CLI's stderr and exit code in that case.
         Err(error) if output.exit_code == Some(0) => Err(error),
-        Err(_) => Err(command_failed("GH_AUTH_FAILED", "account status", &output)),
+        Err(_) => Err(auth_failed(&output)),
     }
+}
+
+/// Builds the account-status failure without ever echoing stdout.
+///
+/// The JSON is treated as token-bearing even though current `gh` omits the
+/// token in machine mode: a payload the app could not parse might still be
+/// rendered verbatim by the screen, so only stderr is safe to show. The exit
+/// code is kept so the UI can still describe what happened.
+fn auth_failed(output: &RawOutput) -> UnityError {
+    let detail = if !output.stderr.trim().is_empty() {
+        output.stderr.trim().to_string()
+    } else {
+        match output.exit_code {
+            Some(exit_code) => {
+                format!("The command exited with code {exit_code} and wrote no error text.")
+            }
+            None => "The command was stopped before it reported a status.".to_string(),
+        }
+    };
+    let mut error = UnityError::new("GH_AUTH_FAILED", "The GitHub CLI account status failed.")
+        .with_detail(detail);
+    error.exit_code = output.exit_code;
+    error
 }
 
 /// Parses `gh auth status --json hosts`.
@@ -562,6 +585,43 @@ mod tests {
             plan.note.as_deref(),
             Some("Your install method was not detected.")
         );
+    }
+
+    #[test]
+    fn auth_failure_keeps_stderr_and_never_echoes_stdout() {
+        let output = RawOutput {
+            stdout: r#"{"hosts":{"github.com":[{"state":"error","token":"gho_secret"}]}}"#
+                .to_string(),
+            stderr: String::new(),
+            exit_code: Some(1),
+        };
+        let error = auth_failed(&output);
+        assert_eq!(error.code, "GH_AUTH_FAILED");
+        assert_eq!(error.exit_code, Some(1));
+        let rendered = format!(
+            "{} {}",
+            error.message,
+            error.detail.as_deref().unwrap_or_default()
+        );
+        assert!(!rendered.contains("gho_secret"));
+        assert!(!rendered.contains("hosts"));
+        assert!(error
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("exited with code 1"));
+
+        let with_stderr = RawOutput {
+            stdout: r#"{"token":"gho_secret"}"#.to_string(),
+            stderr: "failed to read token: permission denied".to_string(),
+            exit_code: Some(1),
+        };
+        let error = auth_failed(&with_stderr);
+        assert_eq!(
+            error.detail.as_deref(),
+            Some("failed to read token: permission denied")
+        );
+        assert!(!error.detail.as_deref().unwrap().contains("gho_secret"));
     }
 
     #[test]
