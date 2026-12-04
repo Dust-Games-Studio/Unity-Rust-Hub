@@ -1373,11 +1373,7 @@ mod tests {
             .iter()
             .find(|change| change.text.contains("data.fields"))
             .expect("the cloud-build preflight entry is breaking");
-        assert!(
-            cloud_build.text.contains("exit 2"),
-            "{}",
-            cloud_build.text
-        );
+        assert!(cloud_build.text.contains("exit 2"), "{}", cloud_build.text);
 
         let dialog = parsed
             .breaking_changes
