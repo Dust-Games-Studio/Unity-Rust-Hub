@@ -744,7 +744,7 @@ fn find_breaking_changes(sections: &[ChangelogSection]) -> Vec<BreakingChange> {
     changes
 }
 
-fn clean_inline(value: &str) -> String {
+pub(crate) fn clean_inline(value: &str) -> String {
     let value = markdown_link().replace_all(value, "$1 ($2)");
     value
         .replace("**", "")

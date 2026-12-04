@@ -6,6 +6,7 @@
 
 pub mod gh;
 pub mod github;
+pub mod notes;
 pub mod version;
 pub mod youtrack;
 
