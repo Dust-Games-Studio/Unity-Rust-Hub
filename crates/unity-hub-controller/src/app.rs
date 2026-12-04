@@ -9118,10 +9118,31 @@ mod tests {
     fn copy_only_plan_never_starts_a_job() {
         let (mut app, _) = App::boot();
         open_modal_with_plan(&mut app, ToolId::GitHub, plan_copy_only());
+        // The review completes: notes are readable and the plan is copy-only,
+        // so any refusal must come from the plan itself, not the loading
+        // gates.
+        let _ = app.update(Message::ToolNotesLoaded(
+            ToolId::GitHub,
+            Ok(ToolUpdateRead {
+                notes: Ok(release_set("1.1.0")),
+                plan: plan_copy_only(),
+            }),
+        ));
+        let modal = app.modal_vm().expect("modal");
+        let ModalVm::ToolUpdate(vm) = modal else {
+            panic!("tool modal")
+        };
+        assert!(!vm.can_apply);
+        assert_eq!(
+            vm.blocked_reason.as_deref(),
+            Some("The Hub cannot run this upgrade itself.")
+        );
+
         let task = app.update(Message::ApplyToolUpdate(ToolId::GitHub));
         drop(task);
         assert!(app.active_job.is_none());
-        assert!(app.notice.is_some());
+        let notice = app.notice.as_ref().expect("a refusal notice");
+        assert_eq!(notice.text, "The Hub cannot run this upgrade itself.");
     }
 
     #[test]
