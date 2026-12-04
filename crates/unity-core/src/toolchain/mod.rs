@@ -5,11 +5,15 @@
 //! keep the raw text, and never guess a version or an account.
 
 pub mod gh;
+pub mod github;
+pub mod version;
 pub mod youtrack;
 
 mod identity;
 
+pub use github::{ReleaseMeta, ReleaseSelection};
 pub use identity::{ToolCli, ToolKind};
+pub use version::{compare_versions, is_newer};
 
 use crate::errors::UnityError;
 use crate::runner::CommandSpec;
