@@ -1,10 +1,23 @@
 use std::fmt;
 use std::sync::Arc;
 
+/// The external programs the Toolchain screen inspects, in display order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ToolId {
+    Unity,
+    YouTrack,
+    GitHub,
+}
+
+impl ToolId {
+    pub const ALL: [Self; 3] = [Self::Unity, Self::YouTrack, Self::GitHub];
+}
+
 /// Top-level screens. Labels and titles are owned by the UI crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
     Overview,
+    Toolchain,
     Editors,
     Projects,
     Templates,
@@ -16,8 +29,9 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 9] = [
+    pub const ALL: [Page; 10] = [
         Page::Overview,
+        Page::Toolchain,
         Page::Editors,
         Page::Projects,
         Page::Templates,
@@ -249,6 +263,7 @@ pub struct ShellVm {
 #[derive(Debug, Clone)]
 pub enum PageVm {
     Overview(OverviewVm),
+    Toolchain(ToolchainVm),
     Editors(EditorsVm),
     Projects(ProjectsVm),
     Templates(TemplatesVm),
@@ -265,6 +280,7 @@ pub enum PageVm {
 #[derive(Debug, Clone)]
 pub enum ModalVm {
     InstallCli(InstallCliVm),
+    ToolUpdate(Box<ToolUpdateModalVm>),
     EditorModules(EditorModulesVm),
     UpgradeProject(UpgradeProjectVm),
     RemoveProject(RemoveProjectVm),
@@ -407,6 +423,183 @@ pub struct RunningEditorVm {
     pub update_available: bool,
     pub safe_mode: bool,
     pub dialog: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Toolchain
+
+/// The Toolchain screen: the three external tools this app drives.
+///
+/// The summary counts are computed by the controller from the same cards the
+/// page renders, so the strip and the cards can never disagree.
+#[derive(Debug, Clone)]
+pub struct ToolchainVm {
+    pub tools: Vec<ToolCardVm>,
+    pub installed: usize,
+    pub updates: usize,
+    /// Cards whose auth state needs the user's attention (expired, stale, or
+    /// invalid credentials).
+    pub auth_attention: usize,
+    /// A running job disables every mutation control; the job card owns
+    /// Cancel.
+    pub job_running: bool,
+}
+
+/// One tool card: identity, update state, and configured accounts.
+///
+/// `release_url` is the tool's release page, which the app only opens on a
+/// click. `install_command` is the exact command the CLI named, shown and
+/// copied, never executed here. `sign_in_command` starts the tool's own
+/// sign-in flow.
+#[derive(Debug, Clone)]
+pub struct ToolCardVm {
+    pub id: ToolId,
+    pub name: String,
+    pub summary: String,
+    pub identity: LoadState<ToolIdentityVm>,
+    pub update: ToolUpdateVm,
+    pub auth: ToolAuthVm,
+    pub release_url: Option<String>,
+    pub install_command: Option<String>,
+    pub sign_in_command: String,
+}
+
+/// What the machine has installed for one tool.
+///
+/// A missing CLI is `installed: false` with no error; a failed version probe
+/// keeps `installed` true and lands in `version_error`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolIdentityVm {
+    pub installed: bool,
+    pub path: Option<String>,
+    pub version: Option<String>,
+    pub channel: Option<String>,
+    pub detail: Option<String>,
+    pub version_error: Option<UiError>,
+}
+
+/// The card's update row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolUpdateVm {
+    pub state: LoadState<ToolUpdateInfoVm>,
+    /// True once the tool's own check found an update and its release notes
+    /// can be reviewed.
+    pub can_review: bool,
+    /// The review button's label, or a neutral status while no update exists.
+    pub review_label: String,
+}
+
+/// The tool's own answer to "is there a newer release".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolUpdateInfoVm {
+    UpToDate {
+        latest: String,
+        release_url: Option<String>,
+    },
+    Available {
+        current: String,
+        latest: String,
+        release_url: Option<String>,
+    },
+}
+
+/// The card's sign-in rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolAuthVm {
+    pub state: LoadState<ToolAuthInfoVm>,
+}
+
+/// The configured accounts, or the fact that there are none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolAuthInfoVm {
+    pub configured: bool,
+    pub accounts: Vec<ToolAuthRowVm>,
+}
+
+/// One signed-in account as the tool describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolAuthRowVm {
+    pub host: String,
+    pub login: String,
+    pub active: bool,
+    /// The tool's own state word, verbatim (`authenticated`, `expired`, ...).
+    pub status: String,
+    pub tone: Tone,
+    pub detail: Option<String>,
+}
+
+/// The update review dialog.
+///
+/// `notes` must be readable before `can_apply` turns true: the app never
+/// updates a tool before showing what the update changes. A copy-only plan
+/// carries `command` with [`ToolCommandKindVm::Copy`] and explains why in
+/// `command_note`; `blocked_reason` says why no Update button is offered.
+#[derive(Debug, Clone)]
+pub struct ToolUpdateModalVm {
+    pub tool: ToolId,
+    pub name: String,
+    pub current: String,
+    pub target: String,
+    pub notes: LoadState<ToolNotesVm>,
+    /// How the update would run ("CLI self-update", "gh upgrade", ...).
+    pub method: Option<String>,
+    /// The exact command, shown verbatim and only run when `command_kind` is
+    /// [`ToolCommandKindVm::Run`].
+    pub command: Option<String>,
+    pub command_kind: ToolCommandKindVm,
+    pub command_note: Option<String>,
+    pub release_url: Option<String>,
+    pub can_apply: bool,
+    pub blocked_reason: Option<String>,
+    pub job_running: bool,
+}
+
+/// The releases between the installed and target versions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolNotesVm {
+    /// Newest first.
+    pub releases: Vec<ToolReleaseNotesVm>,
+    /// True when the target release was not in the fetched set and only the
+    /// newest one is offered as a fallback.
+    pub latest_only: bool,
+    /// How many breaking entries the dialog must call out across releases.
+    pub breaking_count: usize,
+}
+
+/// One release's readable notes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolReleaseNotesVm {
+    pub version: String,
+    pub published_at: Option<String>,
+    pub url: Option<String>,
+    pub sections: Vec<ToolNoteSectionVm>,
+    pub breaking: Vec<ToolBreakingVm>,
+    /// The release body verbatim, kept for the raw view.
+    pub raw: String,
+    /// True when the parser found no sections and no breaking entries; the
+    /// dialog then falls back to `raw`.
+    pub parse_empty: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolNoteSectionVm {
+    pub title: String,
+    pub entries: Vec<String>,
+}
+
+/// One entry the release body explicitly calls breaking.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolBreakingVm {
+    pub text: String,
+    pub reason: String,
+    pub section: String,
+}
+
+/// Whether the dialog's command runs or is copy-only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolCommandKindVm {
+    Run,
+    Copy,
 }
 
 // ---------------------------------------------------------------------------
@@ -1412,4 +1605,24 @@ pub struct VerifyCheckVm {
     pub path: Option<String>,
     /// A per-component repair command, when the CLI names one.
     pub repair_command: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::UiAction;
+
+    #[test]
+    fn toolchain_is_in_page_all_after_overview() {
+        assert_eq!(Page::ALL.len(), 10);
+        assert_eq!(Page::ALL[0], Page::Overview);
+        assert_eq!(Page::ALL[1], Page::Toolchain);
+    }
+
+    #[test]
+    fn tool_actions_clone_with_stable_ids() {
+        let action = UiAction::ReviewToolUpdate(ToolId::GitHub);
+        let cloned = action.clone();
+        assert!(matches!(cloned, UiAction::ReviewToolUpdate(ToolId::GitHub)));
+    }
 }

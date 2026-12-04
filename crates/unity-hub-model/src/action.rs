@@ -1,6 +1,6 @@
 use crate::{
     DiagnoseTopic, DocsScopeVm, ErrorActionVm, NewProjectField, Page, TemplateAuthoringMode,
-    TemplateField, TemplateKindFilter,
+    TemplateField, TemplateKindFilter, ToolId,
 };
 
 /// Everything a screen is allowed to ask the application to do.
@@ -27,6 +27,18 @@ pub enum UiAction {
     CopyDiagnoseReport(DiagnoseTopic),
     DismissJob,
     CancelJob,
+
+    // Toolchain
+    /// Re-reads every tool card on the Toolchain page.
+    RefreshToolchain,
+    /// Opens the update review for one tool, loading its release notes.
+    ReviewToolUpdate(ToolId),
+    /// Applies the reviewed update as a streamed job.
+    ApplyToolUpdate(ToolId),
+    /// Copies the exact copy-only update command for one tool.
+    CopyToolUpdateCommand(ToolId),
+    /// Closes the tool update review dialog.
+    CloseToolUpdate,
 
     // Notification centre
     ToggleNotificationRail,
