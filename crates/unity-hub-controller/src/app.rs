@@ -25,8 +25,9 @@ use unity_core::versions::{
     validate_project_path, validate_template_version,
 };
 use unity_core::{
-    CommandSpec, DiagnoseTopic as CliDiagnose, DoctorRead, EditorVerifyRead, InstallOptions,
-    ModuleInstallOptions, SkillInstallOptions, SkillRefreshOptions, UnityCli, UnityError,
+    AuthState, CommandSpec, DiagnoseTopic as CliDiagnose, DoctorRead, EditorVerifyRead,
+    InstallOptions, ModuleInstallOptions, SkillInstallOptions, SkillRefreshOptions, ToolAuth,
+    ToolIdentity, ToolKind, ToolReleaseSet, ToolUpdate, Toolchain, UnityCli, UnityError,
 };
 use unity_hub_model::{
     AccountCardVm, ArchitectureOptionVm, AuthVm, BadgeVm, BreakingChangeVm, ChangelogDataVm,
@@ -43,8 +44,10 @@ use unity_hub_model::{
     SettingsVm, ShellVm, SkillClientVm, SkillForceVm, SkillInstallOptionsVm, SkillInstallVm,
     SkillOutcomeRowVm, SkillOutcomeVm, SkillRunVm, SkillsVm, TemplateAuthoringMode,
     TemplateAuthoringVm, TemplateDetailVm, TemplateField, TemplateFormVm, TemplateKindFilter,
-    TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone, UiAction, UiError, UpdateVm,
-    UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
+    TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm,
+    ToolAuthVm, ToolCardVm, ToolId, ToolIdentityVm, ToolUpdateInfoVm, ToolUpdateVm, ToolchainVm,
+    UiAction, UiError, UpdateVm, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm,
+    ViewModel,
 };
 
 use crate::jobs::{DownloadStatus, JobManager, JobStarted, JobState, StreamKind};
@@ -318,6 +321,8 @@ pub enum ReadKind {
     CliDryRun,
     SkillClients,
     SkillInstalls,
+    ToolIdentity(ToolId),
+    ToolNetwork(ToolId),
 }
 
 impl ReadKind {
@@ -347,6 +352,16 @@ impl ReadKind {
             Self::CliDryRun => "read:cli-dry-run",
             Self::SkillClients => "read:skill-clients",
             Self::SkillInstalls => "read:skill-installs",
+            Self::ToolIdentity(tool) => match tool {
+                ToolId::Unity => "read:tool-identity-unity",
+                ToolId::YouTrack => "read:tool-identity-youtrack",
+                ToolId::GitHub => "read:tool-identity-github",
+            },
+            Self::ToolNetwork(tool) => match tool {
+                ToolId::Unity => "read:tool-network-unity",
+                ToolId::YouTrack => "read:tool-network-youtrack",
+                ToolId::GitHub => "read:tool-network-github",
+            },
         }
     }
 }
@@ -687,6 +702,52 @@ struct DocsKey {
     scope: DocsScope,
 }
 
+/// One tool's auth and update answers, as a single background read produced
+/// them. The two outcomes travel in one message but are applied
+/// independently: an auth failure never blanks the update row it arrived with,
+/// and the update row survives an auth denial.
+#[derive(Debug, Clone)]
+pub struct ToolNetworkRead {
+    auth: Result<ToolAuth, UnityError>,
+    update: Result<ToolUpdate, UnityError>,
+}
+
+/// The network half of one tool card: sign-in state and update check.
+///
+/// `loading` spans the pair: one background read produces both answers, so
+/// the two `Loadable`s rise and fall together.
+#[derive(Debug, Clone, Default)]
+pub struct ToolNetworkState {
+    pub auth: Loadable<ToolAuth>,
+    pub update: Loadable<ToolUpdate>,
+    pub loading: bool,
+}
+
+impl ToolNetworkState {
+    /// Whether an automatic page load should start this read. The same rule
+    /// as `Loadable::should_start`, applied to the pair: a failed half waits
+    /// for the user's Retry or an explicit Refresh instead of re-prompting.
+    fn should_start(&self, force: bool) -> bool {
+        !self.loading
+            && (force
+                || (self.auth.data.is_none()
+                    && self.auth.error.is_none()
+                    && self.update.data.is_none()
+                    && self.update.error.is_none()))
+    }
+}
+
+/// Maps the model's tool identifier to the adapter's kind. The model owns the
+/// identifier the UI sends in actions; the adapter owns the one the CLI
+/// knows; the controller owns the only seam between them.
+fn kind_of(id: ToolId) -> ToolKind {
+    match id {
+        ToolId::Unity => ToolKind::Unity,
+        ToolId::YouTrack => ToolKind::YouTrack,
+        ToolId::GitHub => ToolKind::GitHub,
+    }
+}
+
 pub struct App {
     pub cli: UnityCli,
     pub jobs: JobManager,
@@ -825,6 +886,20 @@ pub struct App {
     /// carries in `ErrorActionKind::Retry`.
     pub retry_targets: std::collections::HashMap<String, RetryRequest>,
     pub boot_background_started: bool,
+    /// The Toolchain facade over the same CLI adapter: one entry point for
+    /// every companion tool the Toolchain screen inspects.
+    pub toolchain: Toolchain,
+    /// One identity read per tool, in `ToolId::ALL` order. Identity is local
+    /// and cheap, so it is never blocked behind a network answer.
+    pub tool_identity: [Loadable<ToolIdentity>; 3],
+    /// One network read per tool: sign-in state and update check together.
+    pub tool_network: [ToolNetworkState; 3],
+    /// Session cache for reviewed release notes, keyed by tool and target
+    /// version. Cleared whenever the page is refreshed.
+    pub tool_notes_cache: HashMap<(ToolId, String), ToolReleaseSet>,
+    /// The tool and version a running update job claims to leave behind, so
+    /// the post-update identity read can confirm the version actually moved.
+    pub pending_tool_update: Option<(ToolId, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -971,6 +1046,13 @@ pub enum Message {
     CopyText(String),
     OpenFolder(String),
 
+    // Toolchain
+    RefreshToolchain,
+    ReviewToolUpdate(ToolId),
+    ApplyToolUpdate(ToolId),
+    CopyToolUpdateCommand(ToolId),
+    CloseToolUpdate,
+
     // Async results and job lifecycle stay controller-private.
     StatusLoaded(Result<CliStatus, UnityError>),
     UpdateLoaded(Result<CliUpdateInfo, UnityError>),
@@ -1010,6 +1092,8 @@ pub enum Message {
     SkillInstallsLoaded(Result<Vec<TrackedSkillInstall>, UnityError>),
     PruneLoaded(Result<PruneReport, UnityError>),
     VerifyLoaded(Result<EditorVerifyRead, UnityError>),
+    ToolIdentityLoaded(ToolId, Result<ToolIdentity, UnityError>),
+    ToolNetworkLoaded(ToolId, Result<ToolNetworkRead, UnityError>),
     PollJobs,
     ProjectOpened(Result<(), UnityError>),
     /// The Linux sign-in broker was started (or failed to start) before the
@@ -1172,6 +1256,11 @@ impl From<UiAction> for Message {
             UiAction::ProcessMetricsToggled(value) => Self::ProcessMetricsToggled(value),
             UiAction::CopyText(text) => Self::CopyText(text),
             UiAction::OpenFolder(path) => Self::OpenFolder(path),
+            UiAction::RefreshToolchain => Self::RefreshToolchain,
+            UiAction::ReviewToolUpdate(tool) => Self::ReviewToolUpdate(tool),
+            UiAction::ApplyToolUpdate(tool) => Self::ApplyToolUpdate(tool),
+            UiAction::CopyToolUpdateCommand(tool) => Self::CopyToolUpdateCommand(tool),
+            UiAction::CloseToolUpdate => Self::CloseToolUpdate,
         }
     }
 }
@@ -1296,6 +1385,11 @@ impl App {
             notice: None,
             retry_targets: std::collections::HashMap::new(),
             boot_background_started: false,
+            toolchain: Toolchain::new(cli.clone()),
+            tool_identity: std::array::from_fn(|_| Loadable::default()),
+            tool_network: std::array::from_fn(|_| ToolNetworkState::default()),
+            tool_notes_cache: HashMap::new(),
+            pending_tool_update: None,
         };
         // The boot status read is the first failing read the user can retry.
         app.retry_targets.insert(
@@ -1411,6 +1505,24 @@ impl App {
                 self.ensure_page(page)
             }
             Message::Refresh => self.refresh_page(),
+            Message::RefreshToolchain => {
+                self.tool_notes_cache.clear();
+                Task::batch(
+                    ToolId::ALL
+                        .into_iter()
+                        .map(|tool| self.load_tool_status(tool))
+                        .collect::<Vec<_>>(),
+                )
+            }
+            Message::ReviewToolUpdate(_)
+            | Message::ApplyToolUpdate(_)
+            | Message::CopyToolUpdateCommand(_)
+            | Message::CloseToolUpdate => {
+                // The review modal, its notes read, and the update jobs land
+                // with the next commit; the actions are wired so the page's
+                // navigation and refresh compile meanwhile.
+                Task::none()
+            }
             Message::LoadDoctor => self.load_doctor_now(),
             Message::StatusLoaded(result) => {
                 let previous_version = self.cli_version_key();
@@ -1856,6 +1968,48 @@ impl App {
                         self.verify.failed(error);
                         self.note_read_failed(ReadKind::EditorVerify);
                     }
+                }
+                Task::none()
+            }
+            Message::ToolIdentityLoaded(tool, result) => {
+                let index = kind_of(tool).index();
+                match result {
+                    Ok(identity) => {
+                        self.tool_identity[index].succeeded(identity);
+                        self.clear_retry(ReadKind::ToolIdentity(tool));
+                    }
+                    Err(error) => {
+                        self.tool_identity[index].failed(error);
+                        self.note_read_failed(ReadKind::ToolIdentity(tool));
+                    }
+                }
+                Task::none()
+            }
+            Message::ToolNetworkLoaded(tool, result) => {
+                let index = kind_of(tool).index();
+                // The outer error only occurs when the background task itself
+                // failed; report it on both halves rather than picking one.
+                let read = result.unwrap_or_else(|error| ToolNetworkRead {
+                    auth: Err(error.clone()),
+                    update: Err(error),
+                });
+                match read.auth {
+                    Ok(auth) => self.tool_network[index].auth.succeeded(auth),
+                    Err(error) => self.tool_network[index].auth.failed(error),
+                }
+                match read.update {
+                    Ok(update) => self.tool_network[index].update.succeeded(update),
+                    Err(error) => self.tool_network[index].update.failed(error),
+                }
+                self.tool_network[index].loading = false;
+                // One retry re-runs the pair, so the target exists only while
+                // at least one half has something to retry for.
+                if self.tool_network[index].auth.error.is_none()
+                    && self.tool_network[index].update.error.is_none()
+                {
+                    self.clear_retry(ReadKind::ToolNetwork(tool));
+                } else {
+                    self.note_read_failed(ReadKind::ToolNetwork(tool));
                 }
                 Task::none()
             }
@@ -3801,6 +3955,8 @@ impl App {
             RetryRequest::CliDryRun { target, channel } => {
                 self.preview_cli_update_with(target, channel)
             }
+            RetryRequest::Read(ReadKind::ToolIdentity(tool)) => self.load_tool_identity(tool),
+            RetryRequest::Read(ReadKind::ToolNetwork(tool)) => self.load_tool_network(tool),
             RetryRequest::Read(ReadKind::Modules)
             | RetryRequest::Read(ReadKind::DialogModules)
             | RetryRequest::Read(ReadKind::CliChangelog)
@@ -4698,6 +4854,71 @@ impl App {
         load_status(self.cli.clone())
     }
 
+    /// Queues every tool card's reads: the local identity probes first, then
+    /// the network checks, so version rows appear even while auth is slow or
+    /// denied. A failed read keeps waiting for Retry instead of re-prompting
+    /// on every navigation.
+    fn load_toolchain(&mut self, force: bool) -> Task<Message> {
+        let mut tasks = Vec::new();
+        for tool in ToolId::ALL {
+            if self.tool_identity[kind_of(tool).index()].should_start(force) {
+                tasks.push(self.load_tool_identity(tool));
+            }
+        }
+        for tool in ToolId::ALL {
+            if self.tool_network[kind_of(tool).index()].should_start(force) {
+                tasks.push(self.load_tool_network(tool));
+            }
+        }
+        Task::batch(tasks)
+    }
+
+    /// Re-reads one tool's two rows, whatever they already show. The page
+    /// refresh and the post-update hook both want fresh values for the one
+    /// tool they name, not a full reload; an in-flight read is left alone.
+    fn load_tool_status(&mut self, tool: ToolId) -> Task<Message> {
+        let index = kind_of(tool).index();
+        let mut tasks = Vec::new();
+        if self.tool_identity[index].should_start(true) {
+            tasks.push(self.load_tool_identity(tool));
+        }
+        if self.tool_network[index].should_start(true) {
+            tasks.push(self.load_tool_network(tool));
+        }
+        Task::batch(tasks)
+    }
+
+    fn load_tool_identity(&mut self, tool: ToolId) -> Task<Message> {
+        self.tool_identity[kind_of(tool).index()].begin();
+        let toolchain = self.toolchain.clone();
+        let kind = kind_of(tool);
+        Task::perform(
+            // Identity never fails: a missing CLI is "not installed" and a
+            // failed probe lands in the identity's error field.
+            run_blocking(move || Ok(toolchain.identity(kind))),
+            move |result| Message::ToolIdentityLoaded(tool, result),
+        )
+    }
+
+    /// One background read per tool produces both network answers, so a slow
+    /// update check never delays another tool's sign-in row.
+    fn load_tool_network(&mut self, tool: ToolId) -> Task<Message> {
+        let state = &mut self.tool_network[kind_of(tool).index()];
+        state.auth.begin();
+        state.update.begin();
+        state.loading = true;
+        let toolchain = self.toolchain.clone();
+        let kind = kind_of(tool);
+        Task::perform(
+            run_blocking(move || {
+                let auth = toolchain.auth(kind);
+                let update = toolchain.update(kind);
+                Ok(ToolNetworkRead { auth, update })
+            }),
+            move |result| Message::ToolNetworkLoaded(tool, result),
+        )
+    }
+
     fn ensure_page(&mut self, page: Page) -> Task<Message> {
         match page {
             Page::Overview => self.load_overview_data(false),
@@ -4713,6 +4934,7 @@ impl App {
             }
             Page::Diagnostics => self.load_diagnostics_page(false),
             Page::Changelog => self.load_changelog_page(false),
+            Page::Toolchain => self.load_toolchain(false),
             _ => Task::none(),
         }
     }
@@ -4729,6 +4951,15 @@ impl App {
             Page::Skills => self.load_skills_page(true),
             Page::Diagnostics => self.load_diagnostics_page(true),
             Page::Changelog => self.load_changelog_page(true),
+            Page::Toolchain => {
+                self.tool_notes_cache.clear();
+                Task::batch(
+                    ToolId::ALL
+                        .into_iter()
+                        .map(|tool| self.load_tool_status(tool))
+                        .collect::<Vec<_>>(),
+                )
+            }
             Page::Settings => self.refresh_status(),
         }
     }
@@ -4747,10 +4978,147 @@ impl App {
                 Page::Skills => PageVm::Skills(self.skills_vm()),
                 Page::Diagnostics => PageVm::Diagnostics(self.diagnostics_vm()),
                 Page::Changelog => PageVm::Changelog(self.changelog_vm()),
+                Page::Toolchain => PageVm::Toolchain(self.toolchain_vm()),
                 Page::Settings => PageVm::Settings(self.settings_vm()),
             },
             modal: self.modal_vm(),
             text_scale: self.text_scale(),
+        }
+    }
+
+    /// The Toolchain page: one card per external CLI, in fixed display
+    /// order. The summary counts are computed from the same cards the page
+    /// renders, so the strip and the cards can never disagree.
+    pub fn toolchain_vm(&self) -> ToolchainVm {
+        let tools: Vec<ToolCardVm> = ToolId::ALL.map(|tool| self.tool_card_vm(tool)).to_vec();
+        let installed = tools
+            .iter()
+            .filter(|card| card.identity.data().is_some_and(|row| row.installed))
+            .count();
+        let updates = tools
+            .iter()
+            .filter(|card| {
+                matches!(
+                    card.update.state.data(),
+                    Some(ToolUpdateInfoVm::Available { .. })
+                )
+            })
+            .count();
+        let auth_attention = tools
+            .iter()
+            .filter(|card| {
+                card.auth.state.data().is_some_and(|rows| {
+                    rows.accounts
+                        .iter()
+                        .any(|row| row.tone == Tone::Warning || row.tone == Tone::Danger)
+                })
+            })
+            .count();
+        let job_running = self
+            .active_job
+            .as_ref()
+            .map(ActiveJob::is_running)
+            .unwrap_or(false);
+        ToolchainVm {
+            tools,
+            installed,
+            updates,
+            auth_attention,
+            job_running,
+        }
+    }
+
+    /// One tool card: identity, update state, and configured accounts, all
+    /// owned so the UI never sees a controller type.
+    fn tool_card_vm(&self, tool: ToolId) -> ToolCardVm {
+        let index = kind_of(tool).index();
+        let identity = self.load_state(
+            ReadKind::ToolIdentity(tool),
+            &self.tool_identity[index],
+            |identity| ToolIdentityVm {
+                installed: identity.installed,
+                path: identity.path.clone(),
+                version: identity.version.clone(),
+                channel: identity.channel.clone(),
+                detail: identity.detail.clone(),
+                version_error: identity.version_error.as_ref().map(|error| {
+                    self.ui_error(error, ErrorContext::Read(ReadKind::ToolIdentity(tool)))
+                }),
+            },
+        );
+        let update = {
+            let state = self.load_state(
+                ReadKind::ToolNetwork(tool),
+                &self.tool_network[index].update,
+                map_tool_update,
+            );
+            let data = self.tool_network[index].update.data.as_ref();
+            let job_running = self
+                .active_job
+                .as_ref()
+                .map(ActiveJob::is_running)
+                .unwrap_or(false);
+            ToolUpdateVm {
+                can_review: data.is_some() && !job_running,
+                review_label: match data {
+                    Some(ToolUpdate::Available { .. }) => "Review update".to_string(),
+                    Some(ToolUpdate::UpToDate { .. }) => "Review latest notes".to_string(),
+                    None => "No update check yet".to_string(),
+                },
+                state,
+            }
+        };
+        let auth = ToolAuthVm {
+            state: self.load_state(
+                ReadKind::ToolNetwork(tool),
+                &self.tool_network[index].auth,
+                map_tool_auth,
+            ),
+        };
+        let release_url = match self.tool_network[index].update.data.as_ref() {
+            Some(ToolUpdate::UpToDate { release_url, .. })
+            | Some(ToolUpdate::Available { release_url, .. }) => release_url.clone(),
+            None => None,
+        };
+        // The install hint exists only for a tool the machine does not have;
+        // an installed tool never shows an install command.
+        let install_command = match self.tool_identity[index].data.as_ref() {
+            Some(identity) if !identity.installed => Some(match tool {
+                ToolId::Unity => "Install the Unity CLI from the Overview screen.".to_string(),
+                ToolId::YouTrack => {
+                    "curl -fsSL https://jb.gg/youtrack-cli/install | bash".to_string()
+                }
+                ToolId::GitHub => "https://github.com/cli/cli#installation".to_string(),
+            }),
+            _ => None,
+        };
+        let (name, summary, sign_in_command) = match tool {
+            ToolId::Unity => (
+                "Unity CLI",
+                "The Unity CLI this Hub drives: editors, projects, templates, and skills.",
+                "unity auth login",
+            ),
+            ToolId::YouTrack => (
+                "YouTrack CLI",
+                "The issue-tracking companion the Unity CLI shells out to.",
+                "youtrack auth login",
+            ),
+            ToolId::GitHub => (
+                "GitHub CLI",
+                "Reads release notes and sign-in state for companion updates.",
+                "gh auth login",
+            ),
+        };
+        ToolCardVm {
+            id: tool,
+            name: name.to_string(),
+            summary: summary.to_string(),
+            identity,
+            update,
+            auth,
+            release_url,
+            install_command,
+            sign_in_command: sign_in_command.to_string(),
         }
     }
 
@@ -6815,6 +7183,75 @@ fn result_path(value: &Value) -> Option<String> {
     None
 }
 
+/// The tool's update answer as the card's update row.
+fn map_tool_update(update: &ToolUpdate) -> ToolUpdateInfoVm {
+    match update {
+        ToolUpdate::UpToDate {
+            latest,
+            release_url,
+        } => ToolUpdateInfoVm::UpToDate {
+            latest: latest.clone(),
+            release_url: release_url.clone(),
+        },
+        ToolUpdate::Available {
+            current,
+            latest,
+            release_url,
+        } => ToolUpdateInfoVm::Available {
+            current: current.clone(),
+            latest: latest.clone(),
+            release_url: release_url.clone(),
+        },
+    }
+}
+
+/// The tool's account list as the card's sign-in rows.
+fn map_tool_auth(auth: &ToolAuth) -> ToolAuthInfoVm {
+    match auth {
+        ToolAuth::NotConfigured => ToolAuthInfoVm {
+            configured: false,
+            accounts: Vec::new(),
+        },
+        ToolAuth::Accounts(accounts) => ToolAuthInfoVm {
+            configured: true,
+            accounts: accounts
+                .iter()
+                .map(|account| ToolAuthRowVm {
+                    host: account.host.clone(),
+                    login: account.login.clone(),
+                    active: account.active,
+                    status: auth_state_word(account.state).to_string(),
+                    tone: auth_tone(account.state),
+                    detail: account.detail.clone(),
+                })
+                .collect(),
+        },
+    }
+}
+
+/// The state word the row shows beside its tone. Status is never color
+/// alone: the word travels with it.
+fn auth_state_word(state: AuthState) -> &'static str {
+    match state {
+        AuthState::Authenticated => "authenticated",
+        AuthState::Stale => "stale",
+        AuthState::Expired => "expired",
+        AuthState::Invalid => "invalid",
+        AuthState::NotConfigured => "not configured",
+    }
+}
+
+/// The tone a sign-in row carries, from the credential state the tool
+/// reported.
+fn auth_tone(state: AuthState) -> Tone {
+    match state {
+        AuthState::Authenticated => Tone::Success,
+        AuthState::Stale => Tone::Warning,
+        AuthState::Expired | AuthState::Invalid => Tone::Danger,
+        AuthState::NotConfigured => Tone::Neutral,
+    }
+}
+
 fn ui_error(error: &UnityError) -> UiError {
     UiError {
         code: error.code.clone(),
@@ -8130,6 +8567,92 @@ mod tests {
             &HashSet::new(),
         );
         assert!(!row.is_favorite);
+    }
+
+    fn kind_for_program(program: &str) -> ToolKind {
+        match program {
+            "unity" => ToolKind::Unity,
+            "youtrack" => ToolKind::YouTrack,
+            "gh" => ToolKind::GitHub,
+            other => panic!("unknown program: {other}"),
+        }
+    }
+
+    fn installed(program: &str, version: &str) -> ToolIdentity {
+        ToolIdentity {
+            kind: kind_for_program(program),
+            installed: true,
+            path: Some(format!("/usr/bin/{program}")),
+            version: Some(version.to_string()),
+            channel: None,
+            detail: None,
+            version_error: None,
+        }
+    }
+
+    fn missing() -> ToolIdentity {
+        ToolIdentity {
+            kind: ToolKind::YouTrack,
+            installed: false,
+            path: None,
+            version: None,
+            channel: None,
+            detail: None,
+            version_error: None,
+        }
+    }
+
+    #[test]
+    fn navigating_to_toolchain_starts_identity_and_network_reads() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Toolchain;
+        let _ = app.update(Message::Navigate(Page::Toolchain));
+        assert!(app.tool_identity.iter().all(|read| read.loading));
+        assert!(app.tool_network.iter().all(|read| read.loading));
+    }
+
+    #[test]
+    fn one_missing_tool_does_not_blank_the_other_cards() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Toolchain;
+        let _ = app.update(Message::ToolIdentityLoaded(
+            ToolId::Unity,
+            Ok(installed("unity", "1.3.0")),
+        ));
+        let _ = app.update(Message::ToolIdentityLoaded(ToolId::YouTrack, Ok(missing())));
+        let _ = app.update(Message::ToolIdentityLoaded(
+            ToolId::GitHub,
+            Ok(installed("gh", "2.106.0")),
+        ));
+        let PageVm::Toolchain(vm) = app.view_model().page else {
+            panic!("page")
+        };
+        assert_eq!(vm.tools.len(), 3);
+        assert!(vm.tools[0].identity.data().unwrap().installed);
+        assert!(!vm.tools[1].identity.data().unwrap().installed);
+        assert!(vm.tools[2].identity.data().unwrap().installed);
+    }
+
+    #[test]
+    fn auth_failure_keeps_the_update_row() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Toolchain;
+        let _ = app.update(Message::ToolNetworkLoaded(
+            ToolId::GitHub,
+            Ok(ToolNetworkRead {
+                auth: Err(UnityError::new("AUTH_FAILED", "no keyring")),
+                update: Ok(ToolUpdate::Available {
+                    current: "2.106.0".into(),
+                    latest: "2.106.1".into(),
+                    release_url: Some("u".into()),
+                }),
+            }),
+        ));
+        let PageVm::Toolchain(vm) = app.view_model().page else {
+            panic!("page")
+        };
+        assert!(vm.tools[2].update.state.data().is_some());
+        assert!(vm.tools[2].auth.state.error().is_some());
     }
 
     #[test]
