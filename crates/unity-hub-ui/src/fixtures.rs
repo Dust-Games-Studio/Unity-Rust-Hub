@@ -974,7 +974,9 @@ fn tool_update_modal(tool: ToolId, notes: LoadState<ToolNotesVm>) -> ToolUpdateM
         command: Some("unity self-update --yes --format ndjson".to_string()),
         command_kind: ToolCommandKindVm::Run,
         command_note: None,
-        release_url: Some("https://github.com/unity-cli/unity/releases".to_string()),
+        // Unity has no per-release URL: its check returns none, so its dialog
+        // never offers Open release page. The non-Unity fixtures set their own.
+        release_url: None,
         can_apply: true,
         blocked_reason: None,
         job_running: false,
@@ -1011,7 +1013,8 @@ fn tool_update_breaking() -> ViewModel {
         releases: vec![ToolReleaseNotesVm {
             version: "1.0.1".to_string(),
             published_at: Some("2026-11-20".to_string()),
-            url: Some("https://github.com/unity-cli/unity/releases/tag/v1.0.1".to_string()),
+            // Unity notes carry no per-release URL; the dialog is the source.
+            url: None,
             sections: vec![
                 ToolNoteSectionVm {
                     title: "Added".to_string(),
@@ -1043,24 +1046,38 @@ fn tool_update_breaking() -> ViewModel {
 }
 
 fn tool_update_copy_only() -> ViewModel {
+    // The exact plan the controller builds for a pacman-owned gh: method
+    // pacman, copy-only command, no plan note, and the blocked reason every
+    // copy-only plan carries.
     let mut modal = tool_update_modal(
-        ToolId::YouTrack,
-        LoadState::Ready(simple_tool_notes("2026.1.2", "2026-11-18")),
+        ToolId::GitHub,
+        LoadState::Ready(ToolNotesVm {
+            releases: vec![ToolReleaseNotesVm {
+                version: "2.106.1".to_string(),
+                published_at: Some("2026-11-18".to_string()),
+                url: Some("https://github.com/cli/cli/releases/tag/v2.106.1".to_string()),
+                sections: vec![ToolNoteSectionVm {
+                    title: "Fixed".to_string(),
+                    entries: vec!["The token cache no longer fails a closed keyring.".to_string()],
+                }],
+                breaking: Vec::new(),
+                raw: String::new(),
+                parse_empty: false,
+            }],
+            latest_only: false,
+            breaking_count: 0,
+        }),
     );
-    modal.current = "2026.1.1".to_string();
-    modal.target = "2026.1.2".to_string();
-    modal.method = Some("pacman (installed by the system package manager)".to_string());
-    modal.command = Some("sudo pacman -Syu youtrack-cli".to_string());
+    modal.current = "2.106.0".to_string();
+    modal.target = "2.106.1".to_string();
+    modal.method = Some("pacman".to_string());
+    modal.command = Some("sudo pacman -S --needed github-cli".to_string());
     modal.command_kind = ToolCommandKindVm::Copy;
-    modal.command_note = Some(
-        "The Hub does not run sudo or package-manager upgrades; copy this command and run it in a terminal."
-            .to_string(),
-    );
-    modal.release_url = Some("https://github.com/JetBrains/youtrack-cli/releases".to_string());
+    modal.command_note = None;
+    modal.release_url = Some("https://github.com/cli/cli/releases/tag/v2.106.1".to_string());
     modal.can_apply = false;
-    modal.blocked_reason = Some(
-        "The update is managed by pacman, so there is nothing for the Hub to run.".to_string(),
-    );
+    modal.blocked_reason =
+        Some("This update only runs outside the Hub; copy the command instead.".to_string());
 
     tool_update_view(modal)
 }
@@ -3242,12 +3259,33 @@ mod tests {
         let Some(ModalVm::ToolUpdate(copy_only)) = copy_only.modal else {
             panic!("the copy-only fixture needs the update modal")
         };
+        // The exact plan the controller builds for a pacman-owned gh: the
+        // tool, the method, the copy-only command, and the shared blocked
+        // reason. YouTrack can never produce this shape.
+        assert_eq!(copy_only.tool, ToolId::GitHub);
+        assert_eq!(copy_only.method.as_deref(), Some("pacman"));
+        assert_eq!(
+            copy_only.command.as_deref(),
+            Some("sudo pacman -S --needed github-cli")
+        );
         assert_eq!(copy_only.command_kind, ToolCommandKindVm::Copy);
+        assert_eq!(copy_only.command_note, None);
         assert!(!copy_only.can_apply);
-        assert!(copy_only
-            .command
-            .as_deref()
-            .is_some_and(|command| command.contains("sudo pacman")));
+        assert_eq!(
+            copy_only.blocked_reason.as_deref(),
+            Some("This update only runs outside the Hub; copy the command instead.")
+        );
+
+        // Unity has no per-release URL, so its dialogs never offer the
+        // release page.
+        let breaking = fixture("Toolchain update · breaking changes");
+        let Some(ModalVm::ToolUpdate(breaking)) = breaking.modal else {
+            panic!("the breaking fixture needs the update modal")
+        };
+        assert_eq!(breaking.tool, ToolId::Unity);
+        assert_eq!(breaking.release_url, None);
+        let ready = breaking.notes.data().expect("the breaking notes are ready");
+        assert!(ready.releases.iter().all(|release| release.url.is_none()));
 
         let running = fixture("Toolchain update · running");
         let Some(ModalVm::ToolUpdate(running)) = running.modal else {
