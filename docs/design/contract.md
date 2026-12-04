@@ -687,7 +687,8 @@ install_command, sign_in_command }`:
   `invalid`, `not configured`), not the tool's raw text (YouTrack's
   `invalid token: 401` becomes `invalid`, and gh's `success` becomes
   `authenticated`). `detail` carries the tool's extra text where it has one: the raw
-  YouTrack status, gh's token source and scopes, or Unity's credential source.
+  YouTrack status, gh's token source, scopes, and `git_protocol`, or Unity's
+  credential source.
   `tone` maps the state to success/warning/danger/neutral. No token is read or
   stored: `gh auth status` is
   parsed down to host, login, scopes, and token source, and the masked token is

@@ -448,9 +448,11 @@ pub struct ToolchainVm {
 /// One tool card: identity, update state, and configured accounts.
 ///
 /// `release_url` is the tool's release page, which the app only opens on a
-/// click. `install_command` is the exact command the CLI named, shown and
-/// copied, never executed here. `sign_in_command` starts the tool's own
-/// sign-in flow.
+/// click. `install_command` is the install instruction for a tool the machine
+/// does not have — an exact command for YouTrack, a docs URL for GitHub, a
+/// pointer at Overview for Unity — shown and copied, never executed. It is
+/// not necessarily a command a shell could run as-is. `sign_in_command` is
+/// the tool's own sign-in command as copy text; the app never runs it.
 #[derive(Debug, Clone)]
 pub struct ToolCardVm {
     pub id: ToolId,
@@ -466,8 +468,11 @@ pub struct ToolCardVm {
 
 /// What the machine has installed for one tool.
 ///
-/// A missing CLI is `installed: false` with no error; a failed version probe
-/// keeps `installed` true and lands in `version_error`.
+/// A missing CLI is `installed: false`: YouTrack and GitHub leave
+/// `version_error` empty there, while Unity may still carry its CLI status
+/// error (the Unity identity is the CLI's own status read, which reports
+/// both facts at once). A failed version probe of an installed CLI keeps
+/// `installed` true and lands in `version_error`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolIdentityVm {
     pub installed: bool,
@@ -522,7 +527,9 @@ pub struct ToolAuthRowVm {
     pub host: String,
     pub login: String,
     pub active: bool,
-    /// The tool's own state word, verbatim (`authenticated`, `expired`, ...).
+    /// The controller's normalized state word (`authenticated`, `stale`,
+    /// `expired`, `invalid`, `not configured`). The tool's raw status text,
+    /// when it has one, is carried in `detail`.
     pub status: String,
     pub tone: Tone,
     pub detail: Option<String>,
