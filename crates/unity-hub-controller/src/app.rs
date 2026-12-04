@@ -10454,6 +10454,72 @@ mod tests {
     }
 
     #[test]
+    fn doctor_1_3_0_auth_and_network_check_render_without_identity() {
+        let read = DoctorRead {
+            report: unity_core::models::DoctorReport {
+                platform: "linux".to_string(),
+                arch: "x64".to_string(),
+                cli_version: Some("1.3.0".to_string()),
+                checks: vec![
+                    DoctorCheck {
+                        id: "network".to_string(),
+                        status: "pass".to_string(),
+                        message: Some("Required Unity services are reachable".to_string()),
+                        ..DoctorCheck::default()
+                    },
+                    DoctorCheck {
+                        id: "license".to_string(),
+                        status: "fail".to_string(),
+                        message: Some("No active Unity license".to_string()),
+                        ..DoctorCheck::default()
+                    },
+                ],
+                auth: Some(serde_json::json!({
+                    "loggedIn": true,
+                    "sessionState": "stale",
+                    "mode": "oauth",
+                    "credentialSource": "keyring"
+                })),
+                ..unity_core::models::DoctorReport::default()
+            },
+            raw: r#"{"auth":{"loggedIn":true,"sessionState":"stale"}}"#.to_string(),
+        };
+
+        let (mut app, _) = App::boot();
+        app.page = Page::Diagnostics;
+        app.doctor.data = Some(read);
+
+        let vm = app.view_model();
+        let PageVm::Diagnostics(diagnostics) = &vm.page else {
+            panic!("expected the Diagnostics page");
+        };
+        let doctor = diagnostics.doctor.data().expect("doctor data");
+
+        let auth = doctor.auth.as_deref().expect("auth summary");
+        assert!(auth.contains("Logged in: true"));
+        assert!(auth.contains("Session state: ***"));
+        assert!(auth.contains("Mode: oauth"));
+        assert!(auth.contains("Credential source: ***"));
+        assert!(!auth.contains("stale"));
+        assert!(!auth.contains("keyring"));
+        assert!(!auth.contains("ada@example.com"));
+        assert!(!auth.to_ascii_lowercase().contains("email"));
+
+        let network = doctor
+            .checks
+            .iter()
+            .find(|check| check.id == "network")
+            .expect("network check");
+        assert_eq!(network.label, "Network");
+        assert_eq!(network.status, CheckStatus::Pass);
+        assert_eq!(
+            network.detail.as_deref(),
+            None,
+            "a message-only check has no params detail"
+        );
+    }
+
+    #[test]
     fn doctor_labels_humanize_ids_and_fall_back_to_the_key() {
         assert_eq!(humanize_identifier("path-available"), "Path available");
         assert_eq!(
