@@ -2,8 +2,8 @@ use iced::widget::{column, container, row, space};
 use iced::{Center, Element, Fill};
 
 use unity_hub_model::{
-    LoadState, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolCardVm, ToolIdentityVm, ToolUpdateInfoVm,
-    ToolchainVm, UiAction,
+    LoadState, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolCardVm, ToolId, ToolIdentityVm,
+    ToolUpdateInfoVm, ToolchainVm, UiAction,
 };
 
 use crate::components::{
@@ -144,7 +144,7 @@ fn identity_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {
             if let Some(identity) = previous {
                 body = body.push(identity_ready(tool, identity));
             }
-            body = body.push(retry_button());
+            body = body.push(refresh_all_button());
             body.into()
         }
         LoadState::Ready(identity) => identity_ready(tool, identity),
@@ -205,9 +205,21 @@ fn install_command_row<'a>(command: &'a str) -> Element<'a, UiAction> {
     .into()
 }
 
-fn retry_button() -> Element<'static, UiAction> {
+/// The identity row's escape hatch: identity reads are local and cheap, so a
+/// failed probe falls back to re-reading every card rather than inventing a
+/// per-tool identity retry the page has no action for.
+fn refresh_all_button() -> Element<'static, UiAction> {
     icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
         .on_press(UiAction::RefreshToolchain)
+        .padding(COMPACT)
+        .into()
+}
+
+/// A failed update or sign-in row re-reads only its own tool's pair; the
+/// other cards and the release-notes cache are left exactly as they are.
+fn retry_button(tool: ToolId) -> Element<'static, UiAction> {
+    icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
+        .on_press(UiAction::RetryToolNetwork(tool))
         .padding(COMPACT)
         .into()
 }
@@ -229,7 +241,7 @@ fn update_section<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, Ui
             if let Some(info) = previous {
                 body = body.push(update_ready(tool, info, job_running));
             }
-            body = body.push(retry_button());
+            body = body.push(retry_button(tool.id));
             body.into()
         }
         LoadState::Ready(info) => update_ready(tool, info, job_running),
@@ -306,7 +318,7 @@ fn auth_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {
             if let Some(info) = previous {
                 body = body.push(auth_ready(tool, info));
             }
-            body = body.push(retry_button());
+            body = body.push(retry_button(tool.id));
             body.into()
         }
         LoadState::Ready(info) => auth_ready(tool, info),

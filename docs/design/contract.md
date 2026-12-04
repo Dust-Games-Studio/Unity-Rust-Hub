@@ -156,9 +156,10 @@ fixture when a new state needs review.
 - A successful update closes its review and re-reads that tool's identity and network
   rows (plus the sidebar CLI status for Unity). A failed or cancelled update keeps the
   review open; the job card carries the error.
-- Actions: `RefreshToolchain`, `ReviewToolUpdate(ToolId)`, `ApplyToolUpdate(ToolId)`,
-  `CopyToolUpdateCommand(ToolId)`, `CloseToolUpdate`. `OpenExternalUrl(String)` opens
-  the release page, and `CopyText` copies the install and sign-in commands.
+- Actions: `RefreshToolchain`, `RetryToolNetwork(ToolId)`, `ReviewToolUpdate(ToolId)`,
+  `ApplyToolUpdate(ToolId)`, `CopyToolUpdateCommand(ToolId)`, `CloseToolUpdate`.
+  `OpenExternalUrl(String)` opens the release page, and `CopyText` copies the install
+  and sign-in commands.
 - Gallery fixtures: `Toolchain · three tools`, `Toolchain · one missing`,
   `Toolchain · update available`, `Toolchain · up to date with release link`,
   `Toolchain · auth attention`, `Toolchain · loading`, `Toolchain · load error`,
@@ -702,9 +703,11 @@ Reads:
   auth failure never blanks the update row or the reverse.
 - Retry targets are `read:tool-identity-<tool>` and `read:tool-network-<tool>`;
   entering or refreshing the page ensures both. The error's embedded Retry repeats the
-  failed read id (the network id re-runs auth and update together); the retry icon in
-  each failed section emits `RefreshToolchain`, which re-reads every tool. A
-  version-probe failure has no controller retry target, so it shows no Retry action.
+  failed read id (the network id re-runs auth and update together); the retry icon on a
+  failed update or sign-in row emits `RetryToolNetwork(ToolId)`, which re-reads only
+  that tool's pair and leaves the release-notes cache alone. A missing tool is a no-op.
+  The identity row's icon keeps the page-level `RefreshToolchain`; a version-probe
+  failure has no controller retry target, so it shows no Retry action.
 - Entering the page starts the identity reads first and then the network reads, so the
   local version appears without waiting for GitHub or YouTrack. One tool's failure
   leaves the other cards intact. A tool the identity read already reported missing

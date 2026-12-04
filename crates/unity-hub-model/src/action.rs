@@ -31,6 +31,10 @@ pub enum UiAction {
     // Toolchain
     /// Re-reads every tool card on the Toolchain page.
     RefreshToolchain,
+    /// Re-runs one tool's sign-in and update check. The other cards and the
+    /// release-notes cache are untouched; a tool the identity read reported
+    /// missing is a no-op, because it has no network answer.
+    RetryToolNetwork(ToolId),
     /// Opens the update review for one tool, loading its release notes.
     ReviewToolUpdate(ToolId),
     /// Applies the reviewed update as a streamed job.

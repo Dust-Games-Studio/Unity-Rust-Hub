@@ -1130,6 +1130,7 @@ pub enum Message {
 
     // Toolchain
     RefreshToolchain,
+    RetryToolNetwork(ToolId),
     ReviewToolUpdate(ToolId),
     ApplyToolUpdate(ToolId),
     CopyToolUpdateCommand(ToolId),
@@ -1340,6 +1341,7 @@ impl From<UiAction> for Message {
             UiAction::CopyText(text) => Self::CopyText(text),
             UiAction::OpenFolder(path) => Self::OpenFolder(path),
             UiAction::RefreshToolchain => Self::RefreshToolchain,
+            UiAction::RetryToolNetwork(tool) => Self::RetryToolNetwork(tool),
             UiAction::ReviewToolUpdate(tool) => Self::ReviewToolUpdate(tool),
             UiAction::ApplyToolUpdate(tool) => Self::ApplyToolUpdate(tool),
             UiAction::CopyToolUpdateCommand(tool) => Self::CopyToolUpdateCommand(tool),
@@ -1596,6 +1598,21 @@ impl App {
                         .map(|tool| self.load_tool_status(tool))
                         .collect::<Vec<_>>(),
                 )
+            }
+            Message::RetryToolNetwork(tool) => {
+                // A row-level retry re-reads only the pair the user saw fail:
+                // the other cards, their rows, and the release-notes cache are
+                // untouched. A missing tool has no network answer, so its row
+                // can never be retried into an error the page hides anyway.
+                let index = kind_of(tool).index();
+                if !self.tool_identity[index]
+                    .data
+                    .as_ref()
+                    .is_some_and(|identity| identity.installed)
+                {
+                    return Task::none();
+                }
+                self.load_tool_network(tool)
             }
             Message::ReviewToolUpdate(tool) => {
                 // The review reads what the cards already show; a missing row
@@ -9176,6 +9193,47 @@ mod tests {
         assert!(state.auth.error.is_none());
         assert!(state.update.data.is_none());
         assert!(state.update.error.is_none());
+    }
+
+    #[test]
+    fn retrying_one_tool_network_row_leaves_the_other_tools_alone() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Toolchain;
+        // Every network pair starts idle; only GitHub has an identity answer,
+        // so the retry has a tool to read and nothing else to disturb.
+        let github = kind_of(ToolId::GitHub).index();
+        app.tool_identity[github].data = Some(installed("gh", "2.106.0"));
+        app.tool_notes_cache.insert(
+            (ToolId::GitHub, "2.106.1".to_string()),
+            release_set("2.106.1"),
+        );
+
+        let _ = app.update(Message::RetryToolNetwork(ToolId::GitHub));
+
+        // Only GitHub's pair re-runs.
+        assert!(app.tool_network[github].loading);
+        for tool in [ToolId::Unity, ToolId::YouTrack] {
+            let index = kind_of(tool).index();
+            assert!(!app.tool_network[index].loading);
+            assert!(!app.tool_identity[index].loading);
+        }
+        // A row retry never invalidates the reviewed notes.
+        assert!(app
+            .tool_notes_cache
+            .contains_key(&(ToolId::GitHub, "2.106.1".to_string())));
+    }
+
+    #[test]
+    fn retrying_a_missing_tool_network_row_is_a_no_op() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Toolchain;
+        let _ = app.update(Message::ToolIdentityLoaded(ToolId::YouTrack, Ok(missing())));
+
+        let _ = app.update(Message::RetryToolNetwork(ToolId::YouTrack));
+
+        let index = kind_of(ToolId::YouTrack).index();
+        assert!(!app.tool_network[index].loading);
+        assert_network_idle(&app.tool_network[index]);
     }
 
     #[test]
