@@ -58,11 +58,11 @@ fixture when a new state needs review.
 
 ### Shell
 
-- Sidebar navigation (9 destinations: Overview, Editors, Projects, Templates,
-  Processes, Skills, Diagnostics, Changelog, Settings), active state.
+- Sidebar navigation (10 destinations: Overview, Toolchain, Editors, Projects,
+  Templates, Processes, Skills, Diagnostics, Changelog, Settings), active state.
 - Sidebar footer: CLI status (checking / connected with version / missing).
-- Page header: title, subtitle, and actions (Refresh on Overview, Editors,
-  Projects; Refresh plus Copy report on Diagnostics).
+- Page header: title, subtitle, and actions (Refresh on Overview, Toolchain,
+  Editors, Projects; Refresh plus Copy report on Diagnostics).
 - Sidebar notifications affordance: unread badge, collapsed by default.
 - Notification rail: unread, empty, overflow, long message, dismissed, and one
   item per action state (action available, confirming, running, failed). A
@@ -102,6 +102,64 @@ fixture when a new state needs review.
 - Account card: checking sign-in, signed in, signed out, expired session,
   sign-in error; license active/inactive, no licenses, license read error.
 - Running Editors: loading, none, one/many, read error.
+
+### Toolchain
+
+- Page header: title/subtitle and Refresh (re-reads every card).
+- Summary strip: tools installed, updates available, and sign-in needs attention.
+  The counts are computed from the same cards the page renders, so the strip and the
+  cards cannot disagree. Sign-in attention counts account rows with a warning or
+  danger tone (stale, expired, invalid).
+- Three full-width cards in fixed order (Unity, YouTrack, GitHub), one card shape for
+  all three:
+  - Card header: tool name, version badge, and status label (Not checked / Checking… /
+    installed / Not installed / Unknown / version unavailable).
+  - Identity: loading with the previous data still visible, the shared error rendering
+    with its own retry, installed version/channel/path, a version probe failure that
+    keeps the tool's path visible, and the missing state with an install hint (Unity
+    points at Overview; YouTrack and GitHub show their install command or docs link).
+  - Update: idle ("not checked yet"), checking, up to date (latest version), update
+    available (`current → latest` plus Review update), and failed with its own retry.
+    Review is disabled while any job runs.
+  - Sign-in: idle/loading, not signed in with the tool's `auth login` command to copy,
+    one or many accounts (host, login, active marker, the tool's own status word and
+    tone), and a read failure with its own retry. The update and sign-in rows fail
+    independently, so one bad read never blanks the other.
+  - The dialog's release URL is the one the update check returned; Unity has no
+    per-release URL, so its dialog omits Open release page.
+- Update review dialog (`ModalVm::ToolUpdate`):
+  - Title is the tool name; the subtitle is `current → target`, the newest shown
+    release's version and publish date, and the release source when a URL exists.
+  - Notes states: loading, failed with Retry (Update stays disabled), and ready. Ready
+    notes aggregate every release between the installed and target versions, newest
+    first. A danger callout counts the possible breaking changes and names each one's
+    section and parser reason; with no marked entries it says the notes do not mark a
+    breaking change, never "safe to update".
+  - Each release renders its section groups and entries. A body the parser could not
+    read shows a `raw` badge and the raw Markdown instead of an empty card; a target
+    that was not in the fetched set adds "only the newest release is shown"; an empty
+    parse adds a quiet line.
+  - Update plan: the resolved method and the exact command. A runnable plan (a CLI
+    self-update or a user-level package manager) enables Update; a copy-only plan
+    (apt, dnf, pacman, apk, Chocolatey, or an unattributed `gh` install) shows the
+    command under "Command · run it outside the Hub" with Copy and no Update. A
+    blocked dialog always leaves the disabled Update visible and names its reason
+    (notes loading or failed, plan loading, copy-only, job running).
+  - Job running: an "Updating…" notice points at the job card for the raw log and
+    Cancel; closing the dialog does not stop the job.
+  - Footer: Cancel, Open release page (when a URL exists), Update.
+- A successful update closes its review and re-reads that tool's identity and network
+  rows (plus the sidebar CLI status for Unity). A failed or cancelled update keeps the
+  review open; the job card carries the error.
+- Actions: `RefreshToolchain`, `ReviewToolUpdate(ToolId)`, `ApplyToolUpdate(ToolId)`,
+  `CopyToolUpdateCommand(ToolId)`, `CloseToolUpdate`. `OpenExternalUrl(String)` opens
+  the release page, and `CopyText` copies the install and sign-in commands.
+- Gallery fixtures: `Toolchain · three tools`, `Toolchain · one missing`,
+  `Toolchain · update available`, `Toolchain · auth attention`,
+  `Toolchain · loading`, `Toolchain · load error`,
+  `Toolchain update · breaking changes`, `Toolchain update · copy-only method`,
+  `Toolchain update · notes error`, `Toolchain update · raw fallback`,
+  `Toolchain update · running`.
 
 ### Editors
 
@@ -593,6 +651,98 @@ reads, so the new status is visible without an app restart.
 
 Gallery fixtures: `Skills`, `Skills · empty`, `Skills · installed`,
 `Skills · dry run`, `Skills · conflict`, `Skills · loading`, `Skills · error`.
+
+## Toolchain contract
+
+`ToolchainVm` is the one screen for the three external CLIs:
+
+- `tools: Vec<ToolCardVm>` in `ToolId::ALL` order (Unity, YouTrack, GitHub);
+  `installed`, `updates`, and `auth_attention` are counted from those same cards,
+  so the summary strip cannot disagree with them.
+- `job_running` disables every review action; the job card owns Cancel.
+
+`ToolCardVm { id, name, summary, identity, update, auth, release_url,
+install_command, sign_in_command }`:
+
+- `identity: LoadState<ToolIdentityVm>`; `ToolIdentityVm { installed, path, version,
+  channel, detail, version_error }`. A missing executable is `installed: false` with
+  no error; an installed tool whose version probe failed keeps `installed: true` and
+  carries `version_error`. Unity reuses the app's CLI resolution; YouTrack and GitHub
+  resolve from `PATH`, with no Settings override.
+- `update: ToolUpdateVm { state, can_review, review_label }`;
+  `ToolUpdateInfoVm` is `UpToDate { latest, release_url }` or
+  `Available { current, latest, release_url }`. `can_review` is true when the check
+  has an answer and no job is running.
+- `auth: ToolAuthVm { state }`; `ToolAuthInfoVm { configured, accounts }` and
+  `ToolAuthRowVm { host, login, active, status, tone, detail }`. `status` is the
+  tool's own word verbatim (`authenticated`, `expired`, `invalid token: …`, ...);
+  `tone` maps it to success/warning/danger/neutral. No token is read or stored: `gh auth
+  status` is parsed down to host, login, scopes, and token source, and the masked
+  token is dropped.
+- `install_command` exists only for a tool that is not installed; `sign_in_command`
+  is always the tool's own `auth login` command, shown as copy text.
+
+Reads:
+
+- Two per tool: `ReadKind::ToolIdentity(ToolId)` (local path/version) and
+  `ReadKind::ToolNetwork(ToolId)` (auth + update check). The network read returns
+  both answers in one message, but the controller applies them independently, so an
+  auth failure never blanks the update row or the reverse.
+- Retry targets are `read:tool-identity-<tool>` and `read:tool-network-<tool>`;
+  entering or refreshing the page ensures both. The Retry on a failed row repeats
+  exactly that read, while the card's own Retry control re-reads every tool.
+- Entering the page starts the identity reads first and then the network reads, so the
+  local version appears without waiting for GitHub or YouTrack. One tool's failure
+  leaves the other cards intact.
+- The review's notes read is `read:tool-notes`; its `RetryRequest::ToolNotes` keeps
+  the tool, current, target, and channel the dialog was opened with.
+
+Update review:
+
+- `ToolUpdateModalVm { tool, name, current, target, notes, method, command,
+  command_kind, command_note, release_url, can_apply, blocked_reason, job_running }`.
+- `notes: LoadState<ToolNotesVm>`; `ToolNotesVm { releases, latest_only,
+  breaking_count }` and `ToolReleaseNotesVm { version, published_at, url, sections,
+  breaking, raw, parse_empty }`. `releases` is newest first. `parse_empty` makes
+  the dialog show `raw` instead of an empty release card; `latest_only` renders
+  "only the newest release is shown".
+- `can_apply` is true only when the notes are Ready, the plan carries a runnable
+  spec, and no job is running. `command_kind` is `Run` for a plan with a spec and
+  `Copy` otherwise. `blocked_reason` always explains a disabled Update.
+- Unity notes come from `unity self-update --changelog` (the existing changelog
+  parser). YouTrack and GitHub notes come from the GitHub releases API through `gh
+  api` when `gh` is installed, else `curl`, and use the dedicated release-note
+  parser. Every release between current and latest is kept, so a large jump shows the
+  intermediate notes instead of only the newest. Reviewed notes are cached per
+  `(tool, target)` for the session and cleared by the page Refresh.
+- Possible breaking changes: the dedicated parser counts only an explicit
+  `BREAKING CHANGE` / `Breaking:` marker or a heading containing "breaking";
+  generic removal/rename wording is not enough. Unity keeps its existing changelog
+  heuristic.
+- Jobs are `tool-update-unity`, `tool-update-youtrack`, and `tool-update-gh` and
+  stream into the shared job card. A successful job closes its review and re-reads
+  that tool's identity and network rows (Unity also refreshes the sidebar CLI status);
+  a failed or cancelled job keeps the review open. If the re-read version still equals
+  the version from before the job, the controller posts an info notification that the
+  CLI reported no version change.
+- `ApplyToolUpdate` refuses when the notes are not Ready, the plan has no spec
+  (copy-only), or another job is running. An update never starts without the reviewed
+  notes.
+
+Plans (`unity-core::toolchain`):
+
+- Unity: `unity self-update --yes` for the target version and installed channel.
+- YouTrack: `youtrack update --yes --json`. The shell pipeline in the check's
+  `upgradeCommand` is never executed.
+- GitHub: Homebrew (`brew upgrade gh`), Scoop (`scoop update gh`), and WinGet
+  (`winget upgrade --id GitHub.cli --exact --silent --accept-source-agreements
+  --accept-package-agreements`) run as child processes; WinGet's note says Windows may
+  ask for elevation. Chocolatey (`choco upgrade gh -y`), apt, dnf, pacman, and apk
+  are copy-only because they need administrator rights. An install no probe attributes
+  is copy-only and points at the install docs. The app never runs `sudo`, `pkexec`,
+  or a UAC helper.
+- Install-method probes run lazily when the review opens, never on page load, and only
+  for the current platform.
 
 ## Error contract
 

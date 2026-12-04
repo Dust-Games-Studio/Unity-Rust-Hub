@@ -73,6 +73,22 @@ update target.
   recent kept version (or one you name); it never combines `--rollback` with `--check`,
   `--changelog`, `--target`, `--channel`, or `--dry-run`, and the CLI's `BAD_ARGS` response
   is rendered with its code if a refused combination ever reaches it.
+- **Toolchain** — one screen for the three CLIs this Hub drives: the Unity CLI, the
+  YouTrack CLI (`youtrack`), and the GitHub CLI (`gh`). Each card shows whether the
+  tool is installed, its resolved path, version, and channel, whether a newer release
+  exists, and every signed-in account with the tool's own status word (authenticated,
+  stale, expired, invalid) and the active one marked. A missing tool is a normal
+  "Not installed" state with an install hint; a failed version, update, or auth read
+  keeps the rest of the card visible and
+  retries alone. The update review loads the release notes between the installed and
+  target versions before **Update** is enabled, calls out possible breaking changes with
+  the parser's reason, falls back to the raw Markdown when the notes cannot be parsed,
+  and offers the release page. Updates a user-level manager can run (Unity's
+  `self-update`, `youtrack update --yes`, and Homebrew, Scoop, or WinGet for `gh`) run
+  as a cancellable job; system package managers (apt, dnf, pacman, apk) and Chocolatey
+  show the exact command as copy-only, because the app never runs `sudo` or an
+  elevation helper. Sign-in is display-only: each card offers its `auth login` command
+  to copy and never starts a login or stores a token.
 - **Editors** — installed builds with modules, Linux/macOS/Windows architecture,
   default-Editor state, and the install location. A row is one `(version, architecture)`
   build, so an `arm64` and an `x86_64` Editor of the same version appear separately; each
@@ -214,8 +230,8 @@ crates/unity-hub-ui/        Visual layer; depends only on unity-hub-model + iced
   src/tokens.rs             Figma-mappable palette, spacing, radii, type tokens.
   src/theme.rs              iced theme/styles built from tokens.
   src/components.rs         Shared cards, badges, tables, headers.
-  src/pages/                overview, editors, projects, templates, processes,
-                            skills, diagnostics, changelog, settings.
+  src/pages/                overview, toolchain, editors, projects, templates,
+                            processes, skills, diagnostics, changelog, settings.
   src/shell.rs              Sidebar, notification rail and toast, job cards.
   src/modals.rs             Full-screen dialog screens.
   src/fixtures.rs           Deterministic content for every screen/state.
