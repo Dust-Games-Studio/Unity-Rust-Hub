@@ -12,7 +12,7 @@ No webview, no Node toolchain, no HTML/JS layer. The release build is a single R
 binary that renders through iced's `wgpu` backend, with iced's `tiny-skia` software
 renderer kept as an automatic fallback when no usable GPU adapter is available.
 
-The Unity CLI is at `1.2.0` (stable). This app is built against its JSON envelope and
+The Unity CLI is at `1.3.0` (stable). This app is built against its JSON envelope and
 treats the CLI as the source of truth for every mutation.
 
 ## Download
@@ -449,7 +449,7 @@ CLI beta.15 removed the `list` subcommands and deprecated a few flags, so the ad
 uses the current spellings: `unity projects --all`, `unity modules <version>`,
 `unity releases --offset`, and `unity install-modules --editor-version`.
 
-The adapter is aligned to CLI 1.2.0, with the 1.1.0 and 1.2.0 exit-code changes below:
+The adapter is aligned to CLI 1.3.0, with the 1.1.0, 1.2.0, and 1.3.0 changes below:
 
 - Exit code `17` (`UNAVAILABLE`) is mapped and retryable. Exit `18` is the CLI's
   dialog signal (`AWAITING_INPUT`, `EDITOR_BLOCKED_BY_DIALOG`, or
@@ -519,7 +519,7 @@ The adapter is aligned to CLI 1.2.0, with the 1.1.0 and 1.2.0 exit-code changes 
   commands, and `unity completion` now returns a JSON envelope under a machine format. The
   app always requests JSON and never calls `completion`, so neither change affects it.
 - `unity commands --format json` gives every command a `path` and reports
-  `data.schemaVersion`; 1.2.0 is schema `1`. The ignored live suite asserts both the
+  `data.schemaVersion`; 1.3.0 is still schema `1`. The ignored live suite asserts both the
   registered paths and the schema major before a CLI bump.
 - 1.0.0 adds `unity close --if-saved` and `unity install --headless`; neither is wired into
   the UI yet. See [`docs/unity-cli-1.0-upgrade.md`](docs/unity-cli-1.0-upgrade.md) and
@@ -535,6 +535,13 @@ The adapter is aligned to CLI 1.2.0, with the 1.1.0 and 1.2.0 exit-code changes 
   license server, install download cache, and Cloud Build timeline sub-rows are
   tracked in OPS-23 but not wired. See
   [`docs/unity-cli-1.2.0-upgrade.md`](docs/unity-cli-1.2.0-upgrade.md).
+- The adapter is aligned to 1.3.0 for the doctor JSON identity drop and the
+  changelog classifier. The Skills retirement and payload changes are owned by
+  the `gh` skill migration; cloud-build target preflight, editor
+  dialog/lifecycle JSON, and Pipeline Automation hotfix versions are recorded
+  but not wired. 1.3.0's CI container workflow, cloud-build `--dry-run`, doctor
+  network check, and `plugin update` alias are tracked but not wired. See
+  [`docs/unity-cli-1.3.0-upgrade.md`](docs/unity-cli-1.3.0-upgrade.md).
 
 Resolution order for the binary:
 
@@ -634,6 +641,9 @@ Resolution order for the binary:
 - Linux is the most exercised platform. macOS/Windows builds run in CI, but the runtime
   behavior there is less tested than on Linux.
 - The raw changelog is shown as unformatted text.
+- The Skills screen still expects the pre-1.3.0 `unity skills` and
+  `unity skill install --list` payloads; the `gh`-based replacement is in
+  progress.
 
 ## Documentation
 
@@ -641,5 +651,6 @@ Resolution order for the binary:
 - Design tokens: [`docs/design/tokens.md`](docs/design/tokens.md)
 - Historical iced design spec: [`docs/superpowers/specs/2026-10-31-unity-rust-hub-iced-design.md`](docs/superpowers/specs/2026-10-31-unity-rust-hub-iced-design.md)
 - Historical implementation plan: [`docs/superpowers/plans/2026-10-31-unity-rust-hub-iced.md`](docs/superpowers/plans/2026-10-31-unity-rust-hub-iced.md)
+- Unity CLI upgrade audits: [1.3.0](docs/unity-cli-1.3.0-upgrade.md), [1.2.0](docs/unity-cli-1.2.0-upgrade.md), [1.1.0](docs/unity-cli-1.1.0-upgrade.md), [1.0.1](docs/unity-cli-1.0.1-upgrade.md), [1.0](docs/unity-cli-1.0-upgrade.md)
 - Unity CLI reference: <https://docs.unity.com/en-us/unity-cli/unity-cli-reference>
 - Unity CLI release notes: <https://docs.unity.com/en-us/unity-cli/release-notes>

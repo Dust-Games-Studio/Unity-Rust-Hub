@@ -7,7 +7,7 @@
 //! cargo test -p unity-core --test live -- --ignored --nocapture
 //! ```
 //!
-//! Written against Unity CLI 1.2.0. No test installs, creates, packs, upgrades,
+//! Written against Unity CLI 1.3.0. No test installs, creates, packs, upgrades,
 //! removes or self-updates anything; one test starts the auth broker.
 
 use unity_core::changelog::{
