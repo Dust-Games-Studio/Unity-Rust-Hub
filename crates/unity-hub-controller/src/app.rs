@@ -2170,8 +2170,20 @@ impl App {
                 }
                 match result {
                     Ok(identity) => {
+                        let installed = identity.installed;
                         self.tool_identity[index].succeeded(identity);
                         self.clear_retry(ReadKind::ToolIdentity(tool));
+                        // The network read follows the identity answer: a
+                        // missing tool has no sign-in or update state, so a
+                        // stale pair from an earlier load is reset, and a tool
+                        // that appeared since the last load gets its first
+                        // check instead of waiting for the next page entry.
+                        if !installed {
+                            self.tool_network[index] = ToolNetworkState::default();
+                            self.clear_retry(ReadKind::ToolNetwork(tool));
+                        } else if self.tool_network[index].should_start(false) {
+                            return self.load_tool_network(tool);
+                        }
                     }
                     Err(error) => {
                         self.tool_identity[index].failed(error);
@@ -2182,6 +2194,20 @@ impl App {
             }
             Message::ToolNetworkLoaded(tool, result) => {
                 let index = kind_of(tool).index();
+                // A late answer for a tool the identity read already reported
+                // missing lands here when the pair raced the local probe. The
+                // page hides these rows, so they reset to Idle instead of
+                // repopulating a CLI_NOT_FOUND error after the identity said
+                // the tool is gone.
+                if self.tool_identity[index]
+                    .data
+                    .as_ref()
+                    .is_some_and(|identity| !identity.installed)
+                {
+                    self.tool_network[index] = ToolNetworkState::default();
+                    self.clear_retry(ReadKind::ToolNetwork(tool));
+                    return Task::none();
+                }
                 // The outer error only occurs when the background task itself
                 // failed; report it on both halves rather than picking one.
                 let read = result.unwrap_or_else(|error| ToolNetworkRead {
@@ -5093,8 +5119,10 @@ impl App {
 
     /// Queues every tool card's reads: the local identity probes first, then
     /// the network checks, so version rows appear even while auth is slow or
-    /// denied. A failed read keeps waiting for Retry instead of re-prompting
-    /// on every navigation.
+    /// denied. A tool already known to be missing never gets a network read;
+    /// a first load starts one anyway because the identity answer has not
+    /// arrived yet, and the late result is dropped when it does. A failed read
+    /// keeps waiting for Retry instead of re-prompting on every navigation.
     fn load_toolchain(&mut self, force: bool) -> Task<Message> {
         let mut tasks = Vec::new();
         for tool in ToolId::ALL {
@@ -5139,8 +5167,20 @@ impl App {
 
     /// One background read per tool produces both network answers, so a slow
     /// update check never delays another tool's sign-in row.
+    ///
+    /// A tool the identity read already reported missing has no network answer
+    /// to fetch: starting the read would only raise a CLI_NOT_FOUND pair the
+    /// page never shows, so it is refused here rather than at every call site.
     fn load_tool_network(&mut self, tool: ToolId) -> Task<Message> {
-        let state = &mut self.tool_network[kind_of(tool).index()];
+        let index = kind_of(tool).index();
+        if self.tool_identity[index]
+            .data
+            .as_ref()
+            .is_some_and(|identity| !identity.installed)
+        {
+            return Task::none();
+        }
+        let state = &mut self.tool_network[index];
         state.auth.begin();
         state.update.begin();
         state.loading = true;
@@ -9076,6 +9116,51 @@ mod tests {
         assert!(vm.tools[0].identity.data().unwrap().installed);
         assert!(!vm.tools[1].identity.data().unwrap().installed);
         assert!(vm.tools[2].identity.data().unwrap().installed);
+    }
+
+    #[test]
+    fn a_missing_tool_keeps_its_network_rows_idle() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Toolchain;
+        let index = kind_of(ToolId::YouTrack).index();
+
+        // The identity read reports YouTrack missing, exactly as the local
+        // probe finishing before the slower network read.
+        let _ = app.update(Message::ToolIdentityLoaded(ToolId::YouTrack, Ok(missing())));
+        assert_network_idle(&app.tool_network[index]);
+
+        // An explicit refresh never starts the missing tool's network read.
+        let _ = app.update(Message::RefreshToolchain);
+        assert!(!app.tool_network[index].loading);
+        assert_network_idle(&app.tool_network[index]);
+
+        // A late answer for the missing tool never repopulates the rows: the
+        // identity said the tool is gone, so a CLI_NOT_FOUND pair is dropped
+        // instead of becoming a retryable error the page never shows.
+        let _ = app.update(Message::ToolNetworkLoaded(
+            ToolId::YouTrack,
+            Ok(ToolNetworkRead {
+                auth: Err(UnityError::new(
+                    "CLI_NOT_FOUND",
+                    "The youtrack CLI is missing.",
+                )),
+                update: Err(UnityError::new(
+                    "CLI_NOT_FOUND",
+                    "The youtrack CLI is missing.",
+                )),
+            }),
+        ));
+        assert!(!app.tool_network[index].loading);
+        assert_network_idle(&app.tool_network[index]);
+    }
+
+    /// The missing-tool shape the page renders: no data, no error, nothing
+    /// loading, on both halves of the pair.
+    fn assert_network_idle(state: &ToolNetworkState) {
+        assert!(state.auth.data.is_none());
+        assert!(state.auth.error.is_none());
+        assert!(state.update.data.is_none());
+        assert!(state.update.error.is_none());
     }
 
     #[test]

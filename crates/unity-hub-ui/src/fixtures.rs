@@ -789,16 +789,15 @@ fn toolchain_one_missing() -> ViewModel {
     });
     tools[1].install_command =
         Some("curl -fsSL https://jb.gg/youtrack-cli/install | bash".to_string());
+    // The controller never reads a missing tool's network rows, so both stay
+    // Idle: no not-configured answer, no sign-in error, nothing to retry.
     tools[1].update = ToolUpdateVm {
         state: LoadState::Idle,
         can_review: false,
         review_label: "No update check yet".to_string(),
     };
     tools[1].auth = ToolAuthVm {
-        state: LoadState::Ready(ToolAuthInfoVm {
-            configured: false,
-            accounts: Vec::new(),
-        }),
+        state: LoadState::Idle,
     };
 
     base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
@@ -3221,6 +3220,26 @@ mod tests {
         assert_eq!(page.tools.len(), 3);
         assert_eq!(page.tools[0].id, ToolId::Unity);
         assert_eq!(page.tools[2].id, ToolId::GitHub);
+    }
+
+    #[test]
+    fn toolchain_one_missing_fixture_hides_the_network_rows() {
+        let vm = fixture("Toolchain · one missing");
+        let PageVm::Toolchain(page) = vm.page else {
+            panic!("toolchain")
+        };
+        let youtrack = &page.tools[1];
+        // The controller shape for a missing tool: the identity says not
+        // installed, both network rows stay Idle, and the install hint is
+        // the card's only extra content.
+        assert!(matches!(
+            &youtrack.identity,
+            LoadState::Ready(identity) if !identity.installed
+        ));
+        assert!(matches!(youtrack.update.state, LoadState::Idle));
+        assert!(matches!(youtrack.auth.state, LoadState::Idle));
+        assert!(youtrack.install_command.is_some());
+        assert_eq!(page.installed, 2);
     }
 
     fn only_entry(view_model: &ViewModel) -> &NotificationVm {

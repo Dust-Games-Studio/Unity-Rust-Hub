@@ -60,6 +60,14 @@ fn cards(vm: &ToolchainVm) -> Element<'_, UiAction> {
 }
 
 fn tool_card<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, UiAction> {
+    // The spec's missing state is the whole answer for the card: no update
+    // or sign-in row exists for a tool the machine does not have, so the
+    // install hint is the card's only content below the summary.
+    let missing = matches!(
+        &tool.identity,
+        LoadState::Ready(identity) if !identity.installed
+    );
+
     let mut body = column![text(tool.summary.as_str())
         .size(font::BODY)
         .style(theme::muted_text),]
@@ -67,10 +75,12 @@ fn tool_card<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, UiActio
     .width(Fill);
 
     body = body.push(identity_section(tool));
-    body = body.push(divider());
-    body = body.push(update_section(tool, job_running));
-    body = body.push(divider());
-    body = body.push(auth_section(tool));
+    if !missing {
+        body = body.push(divider());
+        body = body.push(update_section(tool, job_running));
+        body = body.push(divider());
+        body = body.push(auth_section(tool));
+    }
 
     card_with(tool.name.as_str(), trailing(tool), body.into())
 }

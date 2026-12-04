@@ -118,6 +118,8 @@ fixture when a new state needs review.
     with its own retry, installed version/channel/path, a version probe failure that
     keeps the tool's path visible, and the missing state with an install hint (Unity
     points at Overview; YouTrack and GitHub show their install command or docs link).
+    A missing tool hides the update and sign-in rows entirely: the card is the badge,
+    the hint, and the copy-install action, never a failed-check row.
   - Update: idle ("not checked yet"), checking, up to date (latest version), update
     available (`current → latest` plus Review update), and failed with its own retry.
     Review is disabled while any job runs.
@@ -704,7 +706,10 @@ Reads:
   version-probe failure has no controller retry target, so it shows no Retry action.
 - Entering the page starts the identity reads first and then the network reads, so the
   local version appears without waiting for GitHub or YouTrack. One tool's failure
-  leaves the other cards intact.
+  leaves the other cards intact. A tool the identity read already reported missing
+  never gets a network read, and a network answer that lands after the identity said
+  the tool is gone is dropped: the rows reset to Idle instead of turning into
+  CLI_NOT_FOUND errors the page never shows.
 - The review's notes read is `read:tool-notes`; its `RetryRequest::ToolNotes` keeps
   the tool, current, target, and channel the dialog was opened with.
 
