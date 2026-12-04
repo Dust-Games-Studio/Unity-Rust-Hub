@@ -108,8 +108,8 @@ fixture when a new state needs review.
 - Page header: title/subtitle and Refresh (re-reads every card).
 - Summary strip: tools installed, updates available, and sign-in needs attention.
   The counts are computed from the same cards the page renders, so the strip and the
-  cards cannot disagree. Sign-in attention counts account rows with a warning or
-  danger tone (stale, expired, invalid).
+  cards cannot disagree. Sign-in attention counts cards with at least one account row
+  that has a warning or danger tone (stale, expired, invalid).
 - Three full-width cards in fixed order (Unity, YouTrack, GitHub), one card shape for
   all three:
   - Card header: tool name, version badge, and status label (Not checked / Checking… /
@@ -122,19 +122,21 @@ fixture when a new state needs review.
     available (`current → latest` plus Review update), and failed with its own retry.
     Review is disabled while any job runs.
   - Sign-in: idle/loading, not signed in with the tool's `auth login` command to copy,
-    one or many accounts (host, login, active marker, the tool's own status word and
-    tone), and a read failure with its own retry. The update and sign-in rows fail
-    independently, so one bad read never blanks the other.
+    one or many accounts (host, login, active marker, the normalized state word and
+    tone, with the tool's raw status text in `detail`), and a read failure with its own
+    retry. The update and sign-in rows fail independently, so one bad read never blanks
+    the other.
   - The dialog's release URL is the one the update check returned; Unity has no
     per-release URL, so its dialog omits Open release page.
 - Update review dialog (`ModalVm::ToolUpdate`):
   - Title is the tool name; the subtitle is `current → target`, the newest shown
     release's version and publish date, and the release source when a URL exists.
-  - Notes states: loading, failed with Retry (Update stays disabled), and ready. Ready
-    notes aggregate every release between the installed and target versions, newest
-    first. A danger callout counts the possible breaking changes and names each one's
-    section and parser reason; with no marked entries it says the notes do not mark a
-    breaking change, never "safe to update".
+  - Notes states: loading, failed with Retry (Update stays disabled), and ready. For
+    YouTrack and GitHub, ready notes aggregate every fetched release between the
+    installed and target versions, newest first; Unity's changelog read returns only
+    the target release. A danger callout counts the possible breaking changes and names
+    each one's section and parser reason; with no marked entries it says the notes do
+    not mark a breaking change, never "safe to update".
   - Each release renders its section groups and entries. A body the parser could not
     read shows a `raw` badge and the raw Markdown instead of an empty card; a target
     that was not in the fetched set adds "only the newest release is shown"; an empty
@@ -665,20 +667,27 @@ Gallery fixtures: `Skills`, `Skills · empty`, `Skills · installed`,
 install_command, sign_in_command }`:
 
 - `identity: LoadState<ToolIdentityVm>`; `ToolIdentityVm { installed, path, version,
-  channel, detail, version_error }`. A missing executable is `installed: false` with
-  no error; an installed tool whose version probe failed keeps `installed: true` and
-  carries `version_error`. Unity reuses the app's CLI resolution; YouTrack and GitHub
-  resolve from `PATH`, with no Settings override.
+  channel, detail, version_error }`. A missing executable is `installed: false`;
+  YouTrack and GitHub leave `version_error` empty there, while Unity may copy its CLI
+  status error into `version_error` even when the tool is not installed. An installed
+  tool whose version probe failed keeps `installed: true` and carries
+  `version_error`. Unity reuses the app's CLI resolution; YouTrack and GitHub resolve
+  from `PATH`, with no Settings override.
 - `update: ToolUpdateVm { state, can_review, review_label }`;
   `ToolUpdateInfoVm` is `UpToDate { latest, release_url }` or
   `Available { current, latest, release_url }`. `can_review` is true when the check
   has an answer and no job is running.
 - `auth: ToolAuthVm { state }`; `ToolAuthInfoVm { configured, accounts }` and
   `ToolAuthRowVm { host, login, active, status, tone, detail }`. `status` is the
-  tool's own word verbatim (`authenticated`, `expired`, `invalid token: …`, ...);
-  `tone` maps it to success/warning/danger/neutral. No token is read or stored: `gh auth
-  status` is parsed down to host, login, scopes, and token source, and the masked
-  token is dropped.
+  controller's normalized state word (`authenticated`, `stale`, `expired`,
+  `invalid`, `not configured`), not the tool's raw text (YouTrack's
+  `invalid token: 401` becomes `invalid`, and gh's `success` becomes
+  `authenticated`). `detail` carries the tool's extra text where it has one: the raw
+  YouTrack status, gh's token source and scopes, or Unity's credential source.
+  `tone` maps the state to success/warning/danger/neutral. No token is read or
+  stored: `gh auth status` is
+  parsed down to host, login, scopes, and token source, and the masked token is
+  dropped.
 - `install_command` exists only for a tool that is not installed; `sign_in_command`
   is always the tool's own `auth login` command, shown as copy text.
 
@@ -689,8 +698,10 @@ Reads:
   both answers in one message, but the controller applies them independently, so an
   auth failure never blanks the update row or the reverse.
 - Retry targets are `read:tool-identity-<tool>` and `read:tool-network-<tool>`;
-  entering or refreshing the page ensures both. The Retry on a failed row repeats
-  exactly that read, while the card's own Retry control re-reads every tool.
+  entering or refreshing the page ensures both. The error's embedded Retry repeats the
+  failed read id (the network id re-runs auth and update together); the retry icon in
+  each failed section emits `RefreshToolchain`, which re-reads every tool. A
+  version-probe failure has no controller retry target, so it shows no Retry action.
 - Entering the page starts the identity reads first and then the network reads, so the
   local version appears without waiting for GitHub or YouTrack. One tool's failure
   leaves the other cards intact.
@@ -712,9 +723,10 @@ Update review:
 - Unity notes come from `unity self-update --changelog` (the existing changelog
   parser). YouTrack and GitHub notes come from the GitHub releases API through `gh
   api` when `gh` is installed, else `curl`, and use the dedicated release-note
-  parser. Every release between current and latest is kept, so a large jump shows the
-  intermediate notes instead of only the newest. Reviewed notes are cached per
-  `(tool, target)` for the session and cleared by the page Refresh.
+  parser. Within the 30 releases the fetch requests, every release between current
+  and latest is kept, so a large jump shows the intermediate notes instead of only the
+  newest. Reviewed notes are cached per `(tool, target)` for the session and cleared
+  by the page Refresh.
 - Possible breaking changes: the dedicated parser counts only an explicit
   `BREAKING CHANGE` / `Breaking:` marker or a heading containing "breaking";
   generic removal/rename wording is not enough. Unity keeps its existing changelog
