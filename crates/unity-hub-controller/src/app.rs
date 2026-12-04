@@ -5247,7 +5247,7 @@ impl App {
     /// process, and the version the job claims to leave behind is kept for
     /// the post-update identity read to confirm.
     fn apply_tool_update(&mut self, tool: ToolId) -> Task<Message> {
-        let (notes_ready, plan, plan_loading, current) = {
+        let (notes_ready, plan, plan_loading, current, target) = {
             let Modal::ToolUpdate(state) = &self.modal else {
                 return Task::none();
             };
@@ -5259,10 +5259,19 @@ impl App {
                 state.plan.clone(),
                 state.plan_loading,
                 state.current.clone(),
+                state.target.clone(),
             )
         };
         if self.job_running() {
             self.notice = Some(Notice::error("A job is already running."));
+            return Task::none();
+        }
+        if current == target {
+            // The button is disabled for this state; the controller refuses
+            // it too, so a stale dialog can never re-run a no-op update.
+            self.notice = Some(Notice::info(
+                "The installed version is already the latest release.",
+            ));
             return Task::none();
         }
         if !notes_ready {
@@ -5500,6 +5509,10 @@ impl App {
         let job_running = self.job_running();
         let notes = self.load_state(ReadKind::ToolNotes, &state.notes, tool_notes_vm);
         let notes_ready = matches!(notes, LoadState::Ready(_));
+        // A review of a tool that is already current is read-only: the
+        // request this dialog was opened with is the pair the card showed, so
+        // a target equal to the current version has nothing to update.
+        let read_only = state.current == state.target;
         let (method, command, command_note, has_spec) = match &state.plan {
             Some(plan) => (
                 Some(plan.method.clone()),
@@ -5522,6 +5535,8 @@ impl App {
         };
         let blocked_reason = if job_running {
             Some("A job is already running.".to_string())
+        } else if read_only {
+            Some("The installed version is already the latest release.".to_string())
         } else if !notes_ready {
             Some(match &state.notes.error {
                 Some(_) => "Release notes failed to load, so the update stays blocked.".to_string(),
@@ -5554,7 +5569,7 @@ impl App {
             },
             command_note,
             release_url,
-            can_apply: !job_running && notes_ready && has_spec,
+            can_apply: !job_running && !read_only && notes_ready && has_spec,
             blocked_reason,
             job_running,
         }
@@ -9200,6 +9215,47 @@ mod tests {
     }
 
     #[test]
+    fn reviewing_an_up_to_date_tool_is_read_only() {
+        let (mut app, _) = App::boot();
+        seed_up_to_date(&mut app, ToolId::GitHub, "2.106.0");
+        let _ = app.update(Message::ReviewToolUpdate(ToolId::GitHub));
+        assert!(matches!(app.modal, Modal::ToolUpdate(_)));
+        let modal = app.modal_vm().expect("modal");
+        let ModalVm::ToolUpdate(vm) = modal else {
+            panic!("tool modal")
+        };
+        // The review targets the latest release the check named, which is
+        // the one the machine already runs.
+        assert_eq!(vm.target, "2.106.0");
+        assert!(vm.notes.is_loading());
+        assert!(!vm.can_apply);
+
+        // The notes land with a runnable plan attached; a current tool still
+        // never offers Update, and the reason names the state.
+        let _ = app.update(Message::ToolNotesLoaded(
+            ToolId::GitHub,
+            Ok(ToolUpdateRead {
+                notes: Ok(release_set("2.106.0")),
+                plan: plan_run(),
+            }),
+        ));
+        let modal = app.modal_vm().expect("modal");
+        let ModalVm::ToolUpdate(vm) = modal else {
+            panic!("tool modal")
+        };
+        assert!(!vm.can_apply);
+        assert_eq!(
+            vm.blocked_reason.as_deref(),
+            Some("The installed version is already the latest release.")
+        );
+
+        // The refusal holds behind the disabled button too.
+        let task = app.update(Message::ApplyToolUpdate(ToolId::GitHub));
+        drop(task);
+        assert!(app.active_job.is_none());
+    }
+
+    #[test]
     fn copy_only_plan_never_starts_a_job() {
         let (mut app, _) = App::boot();
         open_modal_with_plan(&mut app, ToolId::GitHub, plan_copy_only());
@@ -9260,6 +9316,32 @@ mod tests {
         );
         assert!(matches!(app.modal, Modal::None));
         assert!(app.tool_identity[kind_of(ToolId::YouTrack).index()].loading);
+    }
+
+    /// One tool card whose own check says the machine is current: the review
+    /// is a read-only look at the latest notes.
+    fn seed_up_to_date(app: &mut App, tool: ToolId, version: &str) {
+        let kind = kind_of(tool);
+        app.tool_identity[kind.index()].data = Some(ToolIdentity {
+            kind,
+            installed: true,
+            path: Some(format!("/usr/bin/{}", kind.program_name())),
+            version: Some(version.to_string()),
+            channel: None,
+            detail: None,
+            version_error: None,
+        });
+        app.tool_network[kind.index()].update.data = Some(ToolUpdate::UpToDate {
+            latest: version.to_string(),
+            release_url: Some(format!(
+                "https://github.com/{}/releases/tag/v{version}",
+                match tool {
+                    ToolId::Unity => "unity-cli/unity",
+                    ToolId::YouTrack => "JetBrains/youtrack-cli",
+                    ToolId::GitHub => "cli/cli",
+                }
+            )),
+        });
     }
 
     /// One tool card with an installed version and an available update: the

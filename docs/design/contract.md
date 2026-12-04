@@ -120,9 +120,10 @@ fixture when a new state needs review.
     points at Overview; YouTrack and GitHub show their install command or docs link).
     A missing tool hides the update and sign-in rows entirely: the card is the badge,
     the hint, and the copy-install action, never a failed-check row.
-  - Update: idle ("not checked yet"), checking, up to date (latest version), update
-    available (`current → latest` plus Review update), and failed with its own retry.
-    Review is disabled while any job runs.
+  - Update: idle ("not checked yet"), checking, up to date ("Latest X" plus a read-only
+    Review latest notes), update available (`current → latest` plus Review update), and
+    failed with its own retry. Both ready states show the release page when the check
+    returned one; Review is disabled while any job runs.
   - Sign-in: idle/loading, not signed in with the tool's `auth login` command to copy,
     one or many accounts (host, login, active marker, the normalized state word and
     tone, with the tool's raw status text in `detail`), and a read failure with its own
@@ -159,8 +160,8 @@ fixture when a new state needs review.
   `CopyToolUpdateCommand(ToolId)`, `CloseToolUpdate`. `OpenExternalUrl(String)` opens
   the release page, and `CopyText` copies the install and sign-in commands.
 - Gallery fixtures: `Toolchain · three tools`, `Toolchain · one missing`,
-  `Toolchain · update available`, `Toolchain · auth attention`,
-  `Toolchain · loading`, `Toolchain · load error`,
+  `Toolchain · update available`, `Toolchain · up to date with release link`,
+  `Toolchain · auth attention`, `Toolchain · loading`, `Toolchain · load error`,
   `Toolchain update · breaking changes`, `Toolchain update · copy-only method`,
   `Toolchain update · notes error`, `Toolchain update · raw fallback`,
   `Toolchain update · running`.
@@ -722,9 +723,11 @@ Update review:
   breaking, raw, parse_empty }`. `releases` is newest first. `parse_empty` makes
   the dialog show `raw` instead of an empty release card; `latest_only` renders
   "only the newest release is shown".
-- `can_apply` is true only when the notes are Ready, the plan carries a runnable
-  spec, and no job is running. `command_kind` is `Run` for a plan with a spec and
-  `Copy` otherwise. `blocked_reason` always explains a disabled Update.
+- `can_apply` is true only when the target is newer than the current version (a
+  review opened from an up-to-date card is read-only, whatever its plan says), the
+  notes are Ready, the plan carries a runnable spec, and no job is running.
+  `command_kind` is `Run` for a plan with a spec and `Copy` otherwise.
+  `blocked_reason` always explains a disabled Update.
 - Unity notes come from `unity self-update --changelog` (the existing changelog
   parser). YouTrack and GitHub notes come from the GitHub releases API through `gh
   api` when `gh` is installed, else `curl`, and use the dedicated release-note

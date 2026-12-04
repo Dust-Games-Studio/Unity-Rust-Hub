@@ -241,42 +241,48 @@ fn update_ready<'a>(
     info: &'a ToolUpdateInfoVm,
     job_running: bool,
 ) -> Element<'a, UiAction> {
-    match info {
+    // The label comes from the view model, so the button always names the
+    // action the state supports: "Review update" for an available release,
+    // "Review latest notes" for a tool already current.
+    let review = button(tool.update.review_label.as_str(), ButtonKind::Secondary)
+        .on_press_maybe(
+            (tool.update.can_review && !job_running).then_some(UiAction::ReviewToolUpdate(tool.id)),
+        )
+        .padding(COMPACT);
+
+    let mut line = match info {
         ToolUpdateInfoVm::UpToDate { latest, .. } => row![
             caption("Update"),
             badge("Up to date", Tone::Success),
             text(format!("Latest {latest}"))
                 .size(font::SMALL)
                 .style(theme::muted_text),
-        ]
-        .spacing(10)
-        .align_y(Center)
-        .into(),
+        ],
         ToolUpdateInfoVm::Available {
             current, latest, ..
-        } => {
-            let review = button("Review update", ButtonKind::Secondary)
-                .on_press_maybe(
-                    (tool.update.can_review && !job_running)
-                        .then_some(UiAction::ReviewToolUpdate(tool.id)),
-                )
-                .padding(COMPACT);
-
-            row![
-                caption("Update"),
-                badge("Update available", Tone::Warning),
-                text(format!("{current} → {latest}"))
-                    .size(font::SMALL)
-                    .font(fonts::mono())
-                    .style(theme::muted_text),
-                space().width(Fill),
-                review,
-            ]
-            .spacing(10)
-            .align_y(Center)
-            .into()
-        }
+        } => row![
+            caption("Update"),
+            badge("Update available", Tone::Warning),
+            text(format!("{current} → {latest}"))
+                .size(font::SMALL)
+                .font(fonts::mono())
+                .style(theme::muted_text),
+        ],
     }
+    .spacing(10)
+    .align_y(Center);
+
+    line = line.push(space().width(Fill));
+    line = line.push(review);
+    if let Some(url) = &tool.release_url {
+        line = line.push(
+            icon_button(icons::EXTERNAL_LINK, "Release page", ButtonKind::Secondary)
+                .on_press(UiAction::OpenExternalUrl(url.clone()))
+                .padding(COMPACT),
+        );
+    }
+
+    line.into()
 }
 
 fn auth_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {

@@ -60,6 +60,10 @@ pub fn all() -> Vec<Fixture> {
             view_model: toolchain_update_available(),
         },
         Fixture {
+            name: "Toolchain · up to date with release link",
+            view_model: toolchain_up_to_date_release_link(),
+        },
+        Fixture {
             name: "Toolchain · auth attention",
             view_model: toolchain_auth_attention(),
         },
@@ -675,6 +679,19 @@ fn up_to_date_update(latest: &str) -> ToolUpdateVm {
     }
 }
 
+/// The gh shape: its own check names the newest release even when the machine
+/// is current, so an up-to-date card can still offer the release page.
+fn up_to_date_update_with_link(latest: &str, url: &str) -> ToolUpdateVm {
+    ToolUpdateVm {
+        state: LoadState::Ready(ToolUpdateInfoVm::UpToDate {
+            latest: latest.to_string(),
+            release_url: Some(url.to_string()),
+        }),
+        can_review: true,
+        review_label: "Review latest notes".to_string(),
+    }
+}
+
 fn available_update(current: &str, latest: &str) -> ToolUpdateVm {
     ToolUpdateVm {
         state: LoadState::Ready(ToolUpdateInfoVm::Available {
@@ -807,6 +824,17 @@ fn toolchain_update_available() -> ViewModel {
     let mut tools = tool_cards();
     tools[2].update = available_update("2.106.0", "2.106.1");
     tools[2].release_url = Some("https://github.com/cli/cli/releases".to_string());
+
+    base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
+}
+
+fn toolchain_up_to_date_release_link() -> ViewModel {
+    let mut tools = tool_cards();
+    tools[2].update = up_to_date_update_with_link(
+        "2.106.0",
+        "https://github.com/cli/cli/releases/tag/v2.106.0",
+    );
+    tools[2].release_url = Some("https://github.com/cli/cli/releases/tag/v2.106.0".to_string());
 
     base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
 }
@@ -3171,9 +3199,28 @@ mod tests {
             "Toolchain · three tools",
             "Toolchain · one missing",
             "Toolchain · update available",
+            "Toolchain · up to date with release link",
         ] {
             assert!(names.contains(&name), "missing {name}");
         }
+    }
+
+    #[test]
+    fn toolchain_up_to_date_fixture_offers_the_release_page() {
+        let vm = fixture("Toolchain · up to date with release link");
+        let PageVm::Toolchain(page) = vm.page else {
+            panic!("toolchain")
+        };
+        let github = &page.tools[2];
+        // The read-only review of a current tool: the label the button
+        // renders, and the release link the check still returned.
+        assert!(matches!(
+            &github.update.state,
+            LoadState::Ready(ToolUpdateInfoVm::UpToDate { .. })
+        ));
+        assert!(github.update.can_review);
+        assert_eq!(github.update.review_label, "Review latest notes");
+        assert!(github.release_url.is_some());
     }
 
     #[test]
