@@ -1312,6 +1312,42 @@ fn envelope_error(envelope: &ValueEnvelope, stderr: &str, exit_code: Option<i32>
         })
 }
 
+/// Raw output from a child process whose exit status is not an error.
+///
+/// Toolchain probes (YouTrack and GitHub CLIs) answer with plain text on
+/// stdout, on stderr, or both, and a nonzero exit can still carry the answer
+/// the screen needs. The caller decides what an exit status means.
+#[derive(Debug, Clone)]
+pub struct RawOutput {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: Option<i32>,
+}
+
+/// Runs a spec and keeps every byte the child wrote, whatever its exit status.
+///
+/// Only a spawn failure or the deadline becomes an error: an exit code is data
+/// here, not a failure. The child still goes through `run_command`, so it is
+/// hidden and has the AppImage environment scrubbed like every CLI call.
+pub fn run_raw_spec(spec: &CommandSpec, timeout: Duration) -> Result<RawOutput, UnityError> {
+    let started = Instant::now();
+    let output = match run_command(spec, timeout) {
+        Ok(output) => output,
+        Err(error) => {
+            crate::trace::record("read", &spec.display(), started.elapsed(), None);
+            return Err(error);
+        }
+    };
+    let exit_code = output.status.code();
+    crate::trace::record("read", &spec.display(), started.elapsed(), exit_code);
+
+    Ok(RawOutput {
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        exit_code,
+    })
+}
+
 fn spawn_error(spec: &CommandSpec, err: std::io::Error) -> UnityError {
     if err.kind() == std::io::ErrorKind::NotFound {
         UnityError::new(
@@ -2244,6 +2280,25 @@ fn shell_quote(value: &str) -> String {
 mod tests {
     use super::*;
     use crate::models::PipelineEditor;
+
+    #[test]
+    fn raw_runner_keeps_output_and_a_nonzero_exit() {
+        #[cfg(unix)]
+        let spec = CommandSpec::new("sh", svec(&["-c", "printf out; printf err >&2; exit 3"]));
+        #[cfg(windows)]
+        let spec = CommandSpec::new("cmd", svec(&["/C", "echo out & echo err 1>&2 & exit /b 3"]));
+        let output = run_raw_spec(&spec, Duration::from_secs(5)).expect("child starts");
+        assert_eq!(output.exit_code, Some(3));
+        assert_eq!(output.stdout.trim(), "out");
+        assert_eq!(output.stderr.trim(), "err");
+    }
+
+    #[test]
+    fn raw_runner_reports_a_missing_program() {
+        let spec = CommandSpec::new("definitely-not-a-real-cli-xyz", vec![]);
+        let error = run_raw_spec(&spec, Duration::from_secs(2)).unwrap_err();
+        assert_eq!(error.code, "CLI_NOT_FOUND");
+    }
 
     #[test]
     fn parses_pipeline_editors_status_fields() {

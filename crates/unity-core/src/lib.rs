@@ -14,6 +14,7 @@ pub mod models;
 pub mod process;
 pub mod runner;
 pub mod surface;
+pub mod toolchain;
 pub mod trace;
 pub mod versions;
 
@@ -21,6 +22,10 @@ pub use advisory::{AdvisoryOrigin, AdvisorySink, CliAdvisory};
 pub use docs::{DocsLookup, DocsPage, DocsScope};
 pub use errors::UnityError;
 pub use runner::{
-    scrub_appimage_env, CommandSpec, DiagnoseTopic, DoctorRead, EditorVerifyRead, Executed,
-    InstallOptions, ModuleInstallOptions, SkillInstallOptions, SkillRefreshOptions, UnityCli,
+    run_raw_spec, scrub_appimage_env, CommandSpec, DiagnoseTopic, DoctorRead, EditorVerifyRead,
+    Executed, InstallOptions, ModuleInstallOptions, RawOutput, SkillInstallOptions,
+    SkillRefreshOptions, UnityCli,
+};
+pub use toolchain::{
+    AuthState, ToolAccount, ToolAuth, ToolCli, ToolIdentity, ToolKind, ToolUpdate, ToolUpdatePlan,
 };
