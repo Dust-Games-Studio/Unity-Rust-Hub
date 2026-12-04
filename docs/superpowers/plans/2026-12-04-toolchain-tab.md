@@ -631,7 +631,7 @@ git commit -m "feat(toolchain): add toolchain page contract"
 - Consumes: `Toolchain`, `ToolKind`, `ToolIdentity`, `ToolAuth`, `ToolUpdate`, `ToolId`, the Task 7 view models.
 - Produces: `pub enum ReadKind::{ToolIdentity(ToolId), ToolNetwork(ToolId)}` with static ids `read:tool-identity-unity`, `read:tool-network-unity`, and the same for youtrack/github.
 - Produces: `RetryRequest::Read(ReadKind)` support and `Message::{ToolIdentityLoaded, ToolNetworkLoaded, ReviewToolUpdate, ...}`.
-- Produces: `App::toolchain_vm(&self) -> ToolchainVm`, `fn kind_of(id: ToolId) -> ToolKind`, and `load_toolchain(&mut self, force: bool) -> Task<Message>`.
+- Produces: `App::toolchain_vm(&self) -> ToolchainVm`, `fn kind_of(id: ToolId) -> ToolKind`, `load_toolchain(&mut self, force: bool) -> Task<Message>`, and `load_tool_status(&mut self, tool: ToolId) -> Task<Message>`.
 
 **State to add:**
 ```rust
@@ -695,7 +695,8 @@ Expected: compile error.
 
 - In `App::boot`, `toolchain: Toolchain::new(cli.clone())`, arrays with `std::array::from_fn(|_| Loadable::default())`, and an empty cache. Give `ToolNetworkState` a manual `Default` so the array initializer stays one expression. Add `pending_tool_update: None` here too.
 - Add `ToolNetworkRead { auth: Result<ToolAuth, UnityError>, update: Result<ToolUpdate, UnityError> }` private to the controller.
-- `load_toolchain(force)`: queue identity tasks first, then network tasks. Identity starts when `should_start`; network starts when `!loading && (force || both auth and update are unset/unfailed)`. Set `loading = true` and `begin()` on both rows.
+- `load_toolchain(force)`: queue identity tasks first, then network tasks for all three tools.
+- `load_tool_status(tool)`: start that one tool's identity and network reads if they should start. Use it from the page refresh and from the post-update hook.
 - `load_tool_identity` and `load_tool_network` use `run_blocking` and `Task::perform`.
 - `Message::ToolIdentityLoaded(tool, result)`: `succeeded`/`failed` + `note_read_failed`. `Message::ToolNetworkLoaded(tool, result)`: apply auth and update independently; clear the retry only when both succeed; set `loading = false`.
 - `ReadKind::id`: add nested matches returning static strings. Add `RetryRequest` handling in the retry dispatch: identity/network re-run that tool's loader.
@@ -807,7 +808,7 @@ Expected: compile error.
 
 - `ApplyToolUpdate(tool)`: verify `Modal::ToolUpdate` matches, `job_running` is false, `notes.data()` exists, and `plan.spec` is `Some`. Start `tool-update-{tool}` with the spec. Copy-only or blocked plans produce a notice and start nothing.
 - `CopyToolUpdateCommand(tool)`: copy the modal's `plan.command` via the existing clipboard path and show the success notice.
-- In `handle_finished_job`, add the three kinds: on success close the modal and start that tool's identity and network reads; on failure keep the modal open and leave the error to the job card. Add `pending_tool_update: Option<(ToolId, String)>`; set it before starting, and in `ToolIdentityLoaded` compare the old and new version. If the job succeeded but the version did not change (YouTrack), push an Info notification: "The CLI reported no version change. Check the job log for its upgrade instructions." Clear the pending value in both cases.
+- In `handle_finished_job`, add the three kinds: on success close the modal and call `load_tool_status(tool)`; on failure keep the modal open and leave the error to the job card. Add `pending_tool_update: Option<(ToolId, String)>`; set it before starting, and in `ToolIdentityLoaded` compare the old and new version. If the job succeeded but the version did not change (YouTrack), push an Info notification: "The CLI reported no version change. Check the job log for its upgrade instructions." Clear the pending value in both cases.
 - After a Unity update, also refresh the Overview status so the sidebar badge stays accurate.
 
 - [ ] **Step 5: Build the modal VM**
