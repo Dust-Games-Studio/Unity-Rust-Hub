@@ -841,6 +841,15 @@ fn toolchain_up_to_date_release_link() -> ViewModel {
 
 fn toolchain_auth_attention() -> ViewModel {
     let mut tools = tool_cards();
+
+    // The Unity session the CLI reports as stale: still signed in, but the
+    // saved token needs a refresh, so the card must offer `unity auth login`.
+    let mut stale = signed_in_account(ToolId::Unity);
+    stale.status = "stale".to_string();
+    stale.tone = Tone::Warning;
+    stale.detail = Some("The saved session needs a refresh.".to_string());
+    tools[0].auth = tool_auth(vec![stale]);
+
     tools[1].auth = tool_auth(vec![ToolAuthRowVm {
         host: "youtrack.example.com".to_string(),
         login: "ada".to_string(),
@@ -3305,6 +3314,24 @@ mod tests {
         assert_eq!(page.tools.len(), 3);
         assert_eq!(page.tools[0].id, ToolId::Unity);
         assert_eq!(page.tools[2].id, ToolId::GitHub);
+    }
+
+    #[test]
+    fn toolchain_auth_attention_fixture_covers_the_stale_unity_session() {
+        let vm = fixture("Toolchain · auth attention");
+        let PageVm::Toolchain(page) = vm.page else {
+            panic!("toolchain")
+        };
+
+        assert_eq!(page.auth_attention, 2);
+        let unity = &page.tools[0];
+        let LoadState::Ready(info) = &unity.auth.state else {
+            panic!("the Unity sign-in state should be ready")
+        };
+        assert_eq!(info.accounts.len(), 1);
+        assert_eq!(info.accounts[0].status, "stale");
+        assert_eq!(info.accounts[0].tone, Tone::Warning);
+        assert_eq!(unity.sign_in_command, "unity auth login");
     }
 
     #[test]

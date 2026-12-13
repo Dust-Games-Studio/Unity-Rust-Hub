@@ -127,8 +127,10 @@ fixture when a new state needs review.
   - Sign-in: idle/loading, not signed in with the tool's `auth login` command to copy,
     one or many accounts (host, login, active marker, the normalized state word and
     tone, with the tool's raw status text in `detail`), and a read failure with its own
-    retry. The update and sign-in rows fail independently, so one bad read never blanks
-    the other.
+    retry. An account whose tone is warning or danger (stale, expired, invalid) also
+    shows the tool's `auth login` command to copy, so every counted sign-in problem has
+    an action on its card. The update and sign-in rows fail independently, so one bad
+    read never blanks the other.
   - The dialog's release URL is the one the update check returned; Unity has no
     per-release URL, so its dialog omits Open release page.
 - Update review dialog (`ModalVm::ToolUpdate`):
@@ -694,7 +696,8 @@ install_command, sign_in_command }`:
   parsed down to host, login, scopes, and token source, and the masked token is
   dropped.
 - `install_command` exists only for a tool that is not installed; `sign_in_command`
-  is always the tool's own `auth login` command, shown as copy text.
+  is always the tool's own `auth login` command, shown as copy text when the tool is
+  not signed in or an account's tone is warning or danger.
 
 Reads:
 

@@ -78,7 +78,9 @@ update target.
   tool is installed, its resolved path, version, and channel, whether a newer release
   exists, and every signed-in account with a normalized state word (authenticated,
   stale, expired, invalid, not configured), the active one marked, and the tool's raw
-  status text or token source in the row detail. A missing tool is a normal
+  status text or token source in the row detail, and an account that needs attention
+  (stale, expired, or invalid) shows the tool's own `auth login` command to copy. A
+  missing tool is a normal
   "Not installed" state with an install hint; a failed version, update, or auth read
   keeps the rest of the card
   visible. The update and sign-in rows retry as one pair, and a failed version probe

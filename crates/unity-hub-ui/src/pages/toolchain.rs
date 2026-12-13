@@ -348,9 +348,37 @@ fn auth_ready<'a>(tool: &'a ToolCardVm, info: &'a ToolAuthInfoVm) -> Element<'a,
         for account in &info.accounts {
             body = body.push(account_row(account));
         }
+        // A saved session the tool calls stale, expired, or invalid is the
+        // one case where an account row needs an action beside it. Auth on
+        // this page is display + copy-login, so the card offers the tool's
+        // own command instead of inventing an in-app login flow.
+        if let Some(prompt) = sign_in_prompt(&tool.sign_in_command, info) {
+            body = body.push(
+                row![
+                    hint(prompt),
+                    space().width(Fill),
+                    icon_button(icons::COPY, "Copy sign-in command", ButtonKind::Secondary)
+                        .on_press(UiAction::CopyText(tool.sign_in_command.clone()))
+                        .padding(COMPACT),
+                ]
+                .spacing(12)
+                .align_y(Center),
+            );
+        }
     }
 
     body.into()
+}
+
+/// The copy-login prompt for a card with an account that needs attention.
+///
+/// `authenticated` and `not configured` rows need nothing; only the states
+/// that map to a warning or danger tone (stale, expired, invalid) do.
+fn sign_in_prompt(command: &str, info: &ToolAuthInfoVm) -> Option<String> {
+    info.accounts
+        .iter()
+        .any(|account| matches!(account.tone, Tone::Warning | Tone::Danger))
+        .then(|| format!("Sign in again with `{command}`. The app never runs it for you."))
 }
 
 fn account_row(account: &ToolAuthRowVm) -> Element<'_, UiAction> {
@@ -380,4 +408,45 @@ fn account_row(account: &ToolAuthRowVm) -> Element<'_, UiAction> {
     }
 
     line.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn auth_info(tones: &[Tone]) -> ToolAuthInfoVm {
+        ToolAuthInfoVm {
+            configured: !tones.is_empty(),
+            accounts: tones
+                .iter()
+                .map(|tone| ToolAuthRowVm {
+                    host: "example.com".to_string(),
+                    login: "ada".to_string(),
+                    active: true,
+                    status: "x".to_string(),
+                    tone: *tone,
+                    detail: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn stale_and_rejected_sessions_offer_the_copy_login_prompt() {
+        let stale = sign_in_prompt("unity auth login", &auth_info(&[Tone::Warning]))
+            .expect("a stale session needs a sign-in prompt");
+        assert!(stale.contains("`unity auth login`"), "{stale}");
+
+        let rejected = sign_in_prompt("youtrack auth login", &auth_info(&[Tone::Danger]));
+        assert!(
+            rejected.is_some(),
+            "an invalid token needs a sign-in prompt"
+        );
+    }
+
+    #[test]
+    fn healthy_sessions_do_not_offer_a_sign_in_prompt() {
+        assert!(sign_in_prompt("gh auth login", &auth_info(&[Tone::Success])).is_none());
+        assert!(sign_in_prompt("gh auth login", &auth_info(&[])).is_none());
+    }
 }
