@@ -1,3 +1,4 @@
+use iced::widget::Widget as _;
 use iced::widget::{button, column, container, row, space};
 use iced::{Center, Element, Fill, Padding};
 
@@ -37,7 +38,7 @@ pub fn view(vm: &ViewModel) -> Element<'_, UiAction> {
         body = body.push(toast_view(toast));
     }
 
-    body = body.push(scroll(content).height(Fill).width(Fill));
+    body = body.push(scroll(content.boxed()).height(Fill).width(Fill).boxed());
 
     let main = container(body)
         .width(Fill)
@@ -58,7 +59,7 @@ pub fn view(vm: &ViewModel) -> Element<'_, UiAction> {
         root = root.push(vertical_line()).push(rail(vm));
     }
 
-    root.into()
+    root.boxed()
 }
 
 fn vertical_line<'a>() -> Element<'a, UiAction> {
@@ -66,7 +67,7 @@ fn vertical_line<'a>() -> Element<'a, UiAction> {
         .width(1)
         .height(Fill)
         .style(theme::vertical_line)
-        .into()
+        .boxed()
 }
 
 fn sidebar(vm: &ViewModel) -> Element<'_, UiAction> {
@@ -102,7 +103,7 @@ fn sidebar(vm: &ViewModel) -> Element<'_, UiAction> {
         .padding([10.0, 12.0])
         .style(theme::nav_button(active))
         .on_press(UiAction::Navigate(page))
-        .into()
+        .boxed()
     };
 
     let primary_nav = column(
@@ -189,7 +190,7 @@ fn sidebar(vm: &ViewModel) -> Element<'_, UiAction> {
     .height(Fill)
     .padding([24.0, 16.0])
     .style(theme::sidebar)
-    .into()
+    .boxed()
 }
 
 fn rail(vm: &ViewModel) -> Element<'_, UiAction> {
@@ -212,7 +213,8 @@ fn rail(vm: &ViewModel) -> Element<'_, UiAction> {
         header = header.push(
             components::button("Clear all", ButtonKind::Ghost)
                 .on_press(UiAction::ClearNotifications)
-                .padding(components::COMPACT),
+                .padding(components::COMPACT)
+                .boxed(),
         );
     }
 
@@ -228,7 +230,7 @@ fn rail(vm: &ViewModel) -> Element<'_, UiAction> {
             list = list.push(notification_card(notification));
         }
 
-        scroll(list).height(Fill).width(Fill).into()
+        scroll(list.boxed()).height(Fill).width(Fill).boxed()
     };
 
     container(
@@ -241,7 +243,7 @@ fn rail(vm: &ViewModel) -> Element<'_, UiAction> {
     .height(Fill)
     .padding([spacing::SECTION, spacing::SECTION])
     .style(theme::sidebar)
-    .into()
+    .boxed()
 }
 
 fn notification_card(notification: &NotificationVm) -> Element<'_, UiAction> {
@@ -271,7 +273,8 @@ fn notification_card(notification: &NotificationVm) -> Element<'_, UiAction> {
             container(mono_wrapping(command.as_str()))
                 .padding([spacing::SMALL, 10.0])
                 .width(Fill)
-                .style(theme::inset),
+                .style(theme::inset)
+                .boxed(),
         );
 
         if let Some(actions) = notification_actions(notification) {
@@ -283,7 +286,7 @@ fn notification_card(notification: &NotificationVm) -> Element<'_, UiAction> {
         .padding(spacing::SMALL)
         .width(Fill)
         .style(theme::notice_card(tone))
-        .into()
+        .boxed()
 }
 
 /// The action row for an entry that carries a command, or `None` when there is
@@ -310,7 +313,8 @@ fn notification_actions(notification: &NotificationVm) -> Option<Element<'_, UiA
                 actions = actions.push(
                     components::button("Run", ButtonKind::Primary)
                         .on_press(UiAction::RunNotificationCommand(notification.id))
-                        .padding(components::COMPACT),
+                        .padding(components::COMPACT)
+                        .boxed(),
                 );
             }
         }
@@ -319,18 +323,21 @@ fn notification_actions(notification: &NotificationVm) -> Option<Element<'_, UiA
                 text("Run this command?")
                     .size(font::SMALL)
                     .style(theme::muted_text)
-                    .width(Fill),
+                    .width(Fill)
+                    .boxed(),
             );
             confirmation = confirmation
                 .push(
                     components::button("Confirm", ButtonKind::Primary)
                         .on_press(UiAction::ConfirmNotificationCommand(notification.id))
-                        .padding(components::COMPACT),
+                        .padding(components::COMPACT)
+                        .boxed(),
                 )
                 .push(
                     components::button("Cancel", ButtonKind::Secondary)
                         .on_press(UiAction::CancelNotificationCommand(notification.id))
-                        .padding(components::COMPACT),
+                        .padding(components::COMPACT)
+                        .boxed(),
                 );
             confirming = true;
         }
@@ -344,7 +351,8 @@ fn notification_actions(notification: &NotificationVm) -> Option<Element<'_, UiA
                 actions = actions.push(
                     components::button("Run", ButtonKind::Primary)
                         .on_press(UiAction::RunNotificationCommand(notification.id))
-                        .padding(components::COMPACT),
+                        .padding(components::COMPACT)
+                        .boxed(),
                 );
             }
         }
@@ -353,10 +361,10 @@ fn notification_actions(notification: &NotificationVm) -> Option<Element<'_, UiA
     let mut buttons = column![actions].spacing(spacing::SMALL).width(Fill);
 
     if confirming {
-        buttons = buttons.push(confirmation);
+        buttons = buttons.push(confirmation.boxed());
     }
 
-    Some(buttons.into())
+    Some(buttons.boxed())
 }
 
 fn toast_view(toast: &ToastVm) -> Element<'_, UiAction> {
@@ -370,7 +378,8 @@ fn toast_view(toast: &ToastVm) -> Element<'_, UiAction> {
                 .padding([2.0, 4.0]),
         ]
         .spacing(spacing::SMALL)
-        .align_y(iced::Alignment::Start),
+        .align_y(iced::Alignment::Start)
+        .boxed(),
     )
 }
 
@@ -397,12 +406,12 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
         components::button("Cancel", ButtonKind::Danger)
             .on_press(UiAction::CancelJob)
             .padding(components::COMPACT)
-            .into()
+            .boxed()
     } else {
         components::button("Dismiss", ButtonKind::Secondary)
             .on_press(UiAction::DismissJob)
             .padding(components::COMPACT)
-            .into()
+            .boxed()
     };
 
     let header = row![
@@ -448,7 +457,8 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
                     .style(theme::muted_text),
             ]
             .spacing(12)
-            .align_y(Center),
+            .align_y(Center)
+            .boxed(),
         );
     }
 
@@ -456,7 +466,8 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
         body = body.push(
             text(message.as_str())
                 .size(font::BODY)
-                .style(theme::muted_text),
+                .style(theme::muted_text)
+                .boxed(),
         );
     }
 
@@ -490,7 +501,8 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
                 .width(Fill)
                 .style(theme::inset),
             ]
-            .spacing(8),
+            .spacing(8)
+            .boxed(),
         );
     }
 
@@ -498,7 +510,7 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
         .padding(spacing::CARD)
         .width(Fill)
         .style(theme::card)
-        .into()
+        .boxed()
 }
 
 fn job_phase_label(phase: JobPhase) -> &'static str {
