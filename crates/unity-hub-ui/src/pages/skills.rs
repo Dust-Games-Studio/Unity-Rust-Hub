@@ -1,3 +1,4 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, row, space};
 use iced::{Center, Element, Fill};
 
@@ -23,7 +24,7 @@ pub fn view(vm: &SkillsVm) -> Element<'_, UiAction> {
         page_header(
             "Skills",
             "The Unity agent skill, the AI clients on this machine, and the copies the CLI tracks.",
-            Some(reload.into()),
+            Some(reload.boxed()),
         ),
         hint("Read first. Installing or refreshing writes only when you click, and every outcome is shown row by row."),
         clients_card(vm),
@@ -33,7 +34,7 @@ pub fn view(vm: &SkillsVm) -> Element<'_, UiAction> {
         result_card(vm),
     ]
     .spacing(spacing::SECTION)
-    .into()
+    .boxed()
 }
 
 fn clients_card(vm: &SkillsVm) -> Element<'_, UiAction> {
@@ -86,7 +87,7 @@ fn install_card(vm: &SkillsVm) -> Element<'_, UiAction> {
             vm.install.local,
             UiAction::SkillLocalToggled,
         )
-        .into()
+        .boxed()
     } else {
         column![
             row![
@@ -102,7 +103,7 @@ fn install_card(vm: &SkillsVm) -> Element<'_, UiAction> {
             ),
         ]
         .spacing(3)
-        .into()
+        .boxed()
     };
 
     let project = match &vm.project_context {
@@ -145,7 +146,7 @@ fn install_card(vm: &SkillsVm) -> Element<'_, UiAction> {
     } else {
         button("Install to all clients", ButtonKind::Primary)
             .on_press(UiAction::InstallAllSkills)
-            .into()
+            .boxed()
     };
 
     card(
@@ -160,7 +161,7 @@ fn install_card(vm: &SkillsVm) -> Element<'_, UiAction> {
             all,
         ]
         .spacing(spacing::SMALL + 2.0)
-        .into(),
+        .boxed(),
     )
 }
 
@@ -172,13 +173,15 @@ fn refresh_card(vm: &SkillsVm) -> Element<'_, UiAction> {
     } else {
         button(vm.refresh_label.as_str(), ButtonKind::Primary)
             .on_press(UiAction::StartSkillRefresh)
-            .into()
+            .boxed()
     };
     actions = actions.push(primary);
 
     if vm.refresh_previewed && !vm.job_running {
         actions = actions.push(
-            button("Preview again", ButtonKind::Ghost).on_press(UiAction::PreviewSkillRefresh),
+            button("Preview again", ButtonKind::Ghost)
+                .on_press(UiAction::PreviewSkillRefresh)
+                .boxed(),
         );
     }
 
@@ -188,10 +191,10 @@ fn refresh_card(vm: &SkillsVm) -> Element<'_, UiAction> {
             hint(vm.refresh_hint.as_str()),
             hint("A refresh renders the skill for every copy the CLI tracks and reports one row per copy. It never installs into a client that has no copy."),
             command_line(vm.refresh_command.as_str()),
-            actions,
+            actions.boxed(),
         ]
         .spacing(spacing::SMALL + 2.0)
-        .into(),
+        .boxed(),
     )
 }
 
@@ -217,9 +220,7 @@ fn result_card(vm: &SkillsVm) -> Element<'_, UiAction> {
             "A refresh is guaranteed to answer with one row per tracked install. If this run reported none, check the job card for the raw result.",
         ));
     } else {
-        body = body.push(divided(
-            result.rows.iter().map(outcome_row).collect::<Vec<_>>(),
-        ));
+        body = body.push(divided(result.rows.iter().map(outcome_row).collect::<Vec<_>>()).boxed());
     }
 
     if let Some(force) = &result.force {
@@ -237,7 +238,7 @@ fn result_card(vm: &SkillsVm) -> Element<'_, UiAction> {
             "Last run"
         },
         trailing,
-        body.into(),
+        body.boxed(),
     )
 }
 
@@ -251,7 +252,7 @@ fn force_offer<'a>(
     } else {
         button("Take ownership with `--force`", ButtonKind::Danger)
             .on_press(UiAction::ForceSkillLastRun)
-            .into()
+            .boxed()
     };
 
     crate::components::notice(
@@ -265,7 +266,8 @@ fn force_offer<'a>(
             command_line(command),
             action,
         ]
-        .spacing(8),
+        .spacing(8)
+        .boxed(),
     )
 }
 
@@ -283,7 +285,7 @@ fn client_rows(clients: &[SkillClientVm], job_running: bool) -> Element<'_, UiAc
             .map(|client| client_row(client, job_running))
             .collect::<Vec<_>>(),
     )
-    .into()
+    .boxed()
 }
 
 fn client_row(client: &SkillClientVm, job_running: bool) -> Element<'_, UiAction> {
@@ -307,19 +309,20 @@ fn client_row(client: &SkillClientVm, job_running: bool) -> Element<'_, UiAction
         button("Install", ButtonKind::Secondary)
             .on_press(UiAction::InstallSkill(client.client.clone()))
             .padding(COMPACT)
-            .into()
+            .boxed()
     };
 
     list_row(
         row![
-            column![label, mono(path_or_dash(client.path.as_str()))]
+            column![label.boxed(), mono(path_or_dash(client.path.as_str()))]
                 .spacing(3)
                 .width(Fill),
             installed_badge(client.installed),
             action,
         ]
         .spacing(16)
-        .align_y(Center),
+        .align_y(Center)
+        .boxed(),
     )
 }
 
@@ -360,12 +363,13 @@ fn tracked_rows(installs: &[SkillInstallVm]) -> Element<'_, UiAction> {
                         ),
                     ]
                     .spacing(16)
-                    .align_y(Center),
+                    .align_y(Center)
+                    .boxed(),
                 )
             })
             .collect::<Vec<_>>(),
     )
-    .into()
+    .boxed()
 }
 
 fn outcome_row(row: &SkillOutcomeRowVm) -> Element<'_, UiAction> {
@@ -406,11 +410,12 @@ fn outcome_row(row: &SkillOutcomeRowVm) -> Element<'_, UiAction> {
 
     list_row(
         row![
-            body.width(Fill),
+            body.width(Fill).boxed(),
             badge(row.outcome.label(), row.outcome.tone()),
         ]
         .spacing(16)
-        .align_y(Center),
+        .align_y(Center)
+        .boxed(),
     )
 }
 
@@ -443,7 +448,7 @@ fn section_body<'a, T>(
         LoadState::Loading { previous } => match previous {
             Some(data) => column![loading(loading_label), render(data)]
                 .spacing(spacing::SMALL + 2.0)
-                .into(),
+                .boxed(),
             None => loading(loading_label),
         },
         LoadState::Ready(data) => render(data),
@@ -452,7 +457,7 @@ fn section_body<'a, T>(
             if let Some(data) = previous {
                 body = body.push(render(data));
             }
-            body.into()
+            body.boxed()
         }
     }
 }
@@ -477,7 +482,7 @@ fn command_line<'a>(command: &'a str) -> Element<'a, UiAction> {
     .padding([10.0, 12.0])
     .width(Fill)
     .style(theme::inset)
-    .into()
+    .boxed()
 }
 
 fn detail<'a>(label: &'a str, value: &'a str) -> Element<'a, UiAction> {
@@ -486,7 +491,7 @@ fn detail<'a>(label: &'a str, value: &'a str) -> Element<'a, UiAction> {
         mono(value),
     ]
     .spacing(3)
-    .into()
+    .boxed()
 }
 
 fn path_or_dash(path: &str) -> &str {

@@ -1,3 +1,4 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, row, space};
 use iced::{Center, Element, Fill};
 
@@ -31,11 +32,11 @@ pub fn view(vm: &ProcessesVm) -> Element<'_, UiAction> {
     };
 
     column![
-        page_header("Processes", subtitle, Some(actions.into())),
+        page_header("Processes", subtitle, Some(actions.boxed())),
         processes_card(vm),
     ]
     .spacing(spacing::SECTION)
-    .into()
+    .boxed()
 }
 
 fn processes_card(vm: &ProcessesVm) -> Element<'_, UiAction> {
@@ -53,7 +54,7 @@ fn processes_card(vm: &ProcessesVm) -> Element<'_, UiAction> {
             .align_y(Center),
         ]
         .spacing(12)
-        .into()
+        .boxed()
     } else if let Some(rows) = vm.rows.data() {
         if rows.is_empty() {
             empty(
@@ -77,25 +78,29 @@ fn processes_card(vm: &ProcessesVm) -> Element<'_, UiAction> {
                     )
                     .padding([10.0, 14.0])
                     .width(Fill)
-                    .style(theme::raised),
+                    .style(theme::raised)
+                    .boxed(),
                 );
             }
-            content = content.push(divided(
-                rows.iter()
-                    .map(|row| process_row(row, vm.metrics_enabled))
-                    .collect(),
-            ));
-            content.into()
+            content = content.push(
+                divided(
+                    rows.iter()
+                        .map(|row| process_row(row, vm.metrics_enabled))
+                        .collect(),
+                )
+                .boxed(),
+            );
+            content.boxed()
         }
     } else {
-        space().height(0).into()
+        space().height(0).boxed()
     };
 
     container(body)
         .padding([0.0, spacing::CARD])
         .width(Fill)
         .style(theme::card)
-        .into()
+        .boxed()
 }
 
 fn process_row(instance: &ProcessRowVm, metrics_enabled: bool) -> Element<'_, UiAction> {
@@ -129,7 +134,8 @@ fn process_row(instance: &ProcessRowVm, metrics_enabled: bool) -> Element<'_, Ui
     meta = meta.push(
         text(format!("Unity {}", instance.editor_version))
             .size(font::SMALL)
-            .style(theme::faint_text),
+            .style(theme::faint_text)
+            .boxed(),
     );
 
     let mut details = column![title, meta].spacing(4).width(Fill);
@@ -139,14 +145,16 @@ fn process_row(instance: &ProcessRowVm, metrics_enabled: bool) -> Element<'_, Ui
         state_line = state_line.push(
             text(format!("Phase: {phase}"))
                 .size(font::SMALL)
-                .style(theme::muted_text),
+                .style(theme::muted_text)
+                .boxed(),
         );
     }
     if let Some(frames) = &instance.frame_count {
         state_line = state_line.push(
             text(format!("Frames: {frames}"))
                 .size(font::SMALL)
-                .style(theme::muted_text),
+                .style(theme::muted_text)
+                .boxed(),
         );
     }
     if let Some(pipeline) = &instance.pipeline_version {
@@ -155,13 +163,14 @@ fn process_row(instance: &ProcessRowVm, metrics_enabled: bool) -> Element<'_, Ui
     if instance.safe_mode {
         state_line = state_line.push(badge("Safe mode", Tone::Danger));
     }
-    details = details.push(state_line);
+    details = details.push(state_line.boxed());
 
     if let Some(dialog) = &instance.dialog {
         details = details.push(
             text(format!("Blocking dialog: {dialog}"))
                 .size(font::SMALL)
-                .style(theme::warning_text),
+                .style(theme::warning_text)
+                .boxed(),
         );
     }
 
@@ -173,11 +182,11 @@ fn process_row(instance: &ProcessRowVm, metrics_enabled: bool) -> Element<'_, Ui
                 metric("Uptime", metrics.uptime.as_str()),
             ]
             .spacing(18)
-            .into(),
+            .boxed(),
             None => row![hint(
                 "CPU, memory, and uptime are unknown for this process."
             )]
-            .into(),
+            .boxed(),
         };
         details = details.push(metrics_view);
     }
@@ -186,43 +195,55 @@ fn process_row(instance: &ProcessRowVm, metrics_enabled: bool) -> Element<'_, Ui
     if let Some(pid) = &instance.pid {
         actions = actions
             .push(
-                icon_only(icons::COPY, ButtonKind::Ghost).on_press(UiAction::CopyText(pid.clone())),
+                icon_only(icons::COPY, ButtonKind::Ghost)
+                    .on_press(UiAction::CopyText(pid.clone()))
+                    .boxed(),
             )
             .push(
                 text(format!("pid {pid}"))
                     .size(font::MONO)
                     .font(fonts::mono())
-                    .style(theme::faint_text),
+                    .style(theme::faint_text)
+                    .boxed(),
             );
     }
     if let Some(port) = &instance.port {
         actions = actions
             .push(
                 icon_only(icons::COPY, ButtonKind::Ghost)
-                    .on_press(UiAction::CopyText(port.clone())),
+                    .on_press(UiAction::CopyText(port.clone()))
+                    .boxed(),
             )
             .push(
                 text(format!("port {port}"))
                     .size(font::MONO)
                     .font(fonts::mono())
-                    .style(theme::faint_text),
+                    .style(theme::faint_text)
+                    .boxed(),
             );
     }
     actions = actions.push(
         icon_button(icons::COPY, "Path", ButtonKind::Ghost)
             .on_press(UiAction::CopyText(instance.project_path.clone()))
-            .padding([2.0, 4.0]),
+            .padding([2.0, 4.0])
+            .boxed(),
     );
     actions = actions.push(
         icon_button(icons::FOLDER_OPEN, "Open", ButtonKind::Secondary)
             .on_press(UiAction::OpenFolder(instance.project_path.clone()))
-            .padding(crate::components::COMPACT),
+            .padding(crate::components::COMPACT)
+            .boxed(),
     );
 
     list_row(
-        row![icon_tile(glyph, tone, 40.0), details, actions,]
-            .spacing(16)
-            .align_y(Center),
+        row![
+            icon_tile(glyph, tone, 40.0),
+            details.boxed(),
+            actions.boxed()
+        ]
+        .spacing(16)
+        .align_y(Center)
+        .boxed(),
     )
 }
 
@@ -236,5 +257,5 @@ fn metric<'a>(label: &'a str, value: &'a str) -> Element<'a, UiAction> {
     ]
     .spacing(6)
     .align_y(Center)
-    .into()
+    .boxed()
 }
