@@ -428,7 +428,7 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
 
     body = body.push(components::divider());
     body = body.push(hint("Exact command"));
-    body = body.push(mono(install.command_preview.as_str()));
+    body = body.push(components::command_block(install.command_preview.as_str()));
     body = body.push(
         row![
             button("Preview download", ButtonKind::Secondary).on_press(UiAction::PreviewInstall),

@@ -411,10 +411,19 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
             text(job.kind.as_str())
                 .size(font::CARD_TITLE)
                 .font(fonts::semibold()),
-            text(job.command.as_str())
-                .size(font::MONO)
-                .font(fonts::mono())
-                .style(theme::faint_text),
+            row![
+                text(job.command.as_str())
+                    .size(font::MONO)
+                    .font(fonts::mono())
+                    .style(theme::faint_text)
+                    .width(Fill),
+                components::icon_button(icons::COPY, "Copy", ButtonKind::Ghost)
+                    .on_press(UiAction::CopyText(job.command.clone()))
+                    .padding([2.0, 6.0]),
+            ]
+            .spacing(6)
+            .align_y(Center)
+            .width(Fill),
         ]
         .spacing(2)
         .width(Fill),
@@ -457,19 +466,31 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
 
     if !job.logs.is_empty() {
         body = body.push(
-            container(
-                scroll(
-                    text(job.logs.as_ref())
-                        .size(font::MONO)
-                        .font(fonts::mono())
-                        .line_height(1.55)
-                        .style(theme::muted_text),
+            column![
+                row![
+                    components::caption("Log"),
+                    space().width(Fill),
+                    components::icon_button(icons::COPY, "Copy log", ButtonKind::Secondary)
+                        .on_press(UiAction::CopyText(job.logs.to_string()))
+                        .padding(components::COMPACT),
+                ]
+                .spacing(12)
+                .align_y(Center),
+                container(
+                    scroll(
+                        text(job.logs.as_ref())
+                            .size(font::MONO)
+                            .font(fonts::mono())
+                            .line_height(1.55)
+                            .style(theme::muted_text),
+                    )
+                    .height(160),
                 )
-                .height(160),
-            )
-            .padding([12.0, 14.0])
-            .width(Fill)
-            .style(theme::inset),
+                .padding([12.0, 14.0])
+                .width(Fill)
+                .style(theme::inset),
+            ]
+            .spacing(8),
         );
     }
 

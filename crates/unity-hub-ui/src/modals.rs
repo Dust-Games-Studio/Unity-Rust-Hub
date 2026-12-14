@@ -6,13 +6,15 @@ use unity_hub_model::{
     ModuleOptionVm, NewProjectPreflightState, NewProjectStep, NewProjectVm, Page, PruneCandidateVm,
     PruneEditorsVm, PruneReportVm, RemoveProjectVm, RollbackCliVm, TemplateAuthoringVm,
     TemplateField, TemplateRowVm, Tone, ToolCommandKindVm, ToolId, ToolNotesVm, ToolReleaseNotesVm,
-    ToolUpdateModalVm, UiAction, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm,
+    ToolUpdateModalVm, UiAction, UpgradeCloudChoice, UpgradeProjectVm, VerifyCheckVm,
+    VerifyEditorVm, VerifyResultVm,
 };
 
+use crate::components::command_block;
 use crate::components::{
     badge, button, caption, checkbox, detail_column, divided, divider, error_text, field_label,
-    hint, icon_button, loading, mono, mono_wrapping, notice, scroll, text_input, ButtonKind,
-    COMPACT, PICK_LIST_PADDING,
+    hint, icon_button, loading, mono, mono_wrapping, notice, scroll, text_input, ButtonKind, COMPACT,
+    PICK_LIST_PADDING,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -137,10 +139,7 @@ fn install_cli_modal(vm: &InstallCliVm) -> Element<'_, UiAction> {
         container(
             column![
                 caption("Official installer command"),
-                text(vm.command_preview.as_str())
-                    .size(font::MONO)
-                    .font(fonts::mono())
-                    .line_height(1.55),
+                command_block(vm.command_preview.as_str()),
                 hint("UNITY_CLI_SKIP_SETUP=1 is set so the installer does not block on its interactive setup."),
             ]
             .spacing(8),
@@ -423,13 +422,11 @@ fn tool_update_command(vm: &ToolUpdateModalVm) -> Element<'_, UiAction> {
         .spacing(12)
         .align_y(Center);
 
-        if copy_only {
-            command_row = command_row.push(
-                icon_button(icons::COPY, "Copy command", ButtonKind::Secondary)
-                    .on_press(UiAction::CopyToolUpdateCommand(vm.tool))
-                    .padding(COMPACT),
-            );
-        }
+        command_row = command_row.push(
+            icon_button(icons::COPY, "Copy command", ButtonKind::Secondary)
+                .on_press(UiAction::CopyToolUpdateCommand(vm.tool))
+                .padding(COMPACT),
+        );
 
         preview = preview.push(
             container(command_row)
@@ -550,7 +547,7 @@ fn editor_modules_modal(vm: &EditorModulesVm) -> Element<'_, UiAction> {
     }
 
     body_column = body_column.push(hint("Exact command"));
-    body_column = body_column.push(mono(vm.command_preview.as_str()));
+    body_column = body_column.push(command_block(vm.command_preview.as_str()));
 
     let body = body_column;
 
@@ -752,7 +749,7 @@ fn remove_project_modal(vm: &RemoveProjectVm) -> Element<'_, UiAction> {
 /// only edits the registry.
 fn prune_modal(vm: &PruneEditorsVm) -> Element<'_, UiAction> {
     let mut body = column![
-        mono(vm.scan_command.as_str()),
+        command_block(vm.scan_command.as_str()),
         hint("Report only. Scanning removes nothing; every removal needs the confirmation below."),
     ]
     .spacing(16);
@@ -1396,15 +1393,7 @@ fn review_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
     column![
         container(divided(rows)).style(theme::card),
         caption("Command preview"),
-        container(
-            text(vm.command_preview.as_str())
-                .size(font::MONO)
-                .font(fonts::mono())
-                .line_height(1.5)
-        )
-        .padding([12.0, 14.0])
-        .width(Fill)
-        .style(theme::inset),
+        command_block(vm.command_preview.as_str()),
         checkbox(
             "Open the project when creation finishes",
             vm.form.open_after_create,
@@ -1702,17 +1691,7 @@ fn template_authoring_modal(vm: &TemplateAuthoringVm) -> Element<'_, UiAction> {
     }
 
     body = body.push(caption("Command preview"));
-    body = body.push(
-        container(
-            text(vm.command_preview.as_str())
-                .size(font::MONO)
-                .font(fonts::mono())
-                .line_height(1.5),
-        )
-        .padding([12.0, 14.0])
-        .width(Fill)
-        .style(theme::inset),
-    );
+    body = body.push(command_block(vm.command_preview.as_str()));
 
     if let Some(job) = &vm.job {
         body = body.push(job_block(job));
@@ -1823,7 +1802,7 @@ fn verify_ready(result: &VerifyResultVm, show_raw: bool) -> Element<'_, UiAction
                 text("The CLI named this repair command; the app never runs it for you.")
                     .size(font::BODY)
                     .style(theme::muted_text),
-                mono(command.as_str()),
+                command_block(command.as_str()),
             ]
             .spacing(6),
         ));
@@ -1858,7 +1837,16 @@ fn verify_check_row(check: &VerifyCheckVm) -> Element<'_, UiAction> {
             details = details.push(mono(path.as_str()));
         }
         if let Some(command) = &check.repair_command {
-            details = details.push(mono(command.as_str()));
+            details = details.push(
+                row![
+                    mono_wrapping(command.as_str()),
+                    icon_button(icons::COPY, "Copy command", ButtonKind::Ghost)
+                        .on_press(UiAction::CopyText(command.clone()))
+                        .padding(COMPACT),
+                ]
+                .spacing(8)
+                .align_y(Center),
+            );
         }
     }
 

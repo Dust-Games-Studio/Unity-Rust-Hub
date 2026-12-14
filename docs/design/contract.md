@@ -64,6 +64,9 @@ fixture when a new state needs review.
 - Page header: title, subtitle, and actions (Refresh on Overview, Toolchain,
   Editors, Projects; Refresh plus Copy report on Diagnostics).
 - Sidebar notifications affordance: unread badge, collapsed by default.
+- iced 0.14's `text` widget is not selectable. Read-only body text stays as-is;
+  every command and output block carries a Copy action (the job command and its
+  full log, install/update/skill/prune command previews, and repair commands).
 - Notification rail: unread, empty, overflow, long message, dismissed, and one
   item per action state (action available, confirming, running, failed). A
   dismissed entry disappears from the rail, and the gallery covers that

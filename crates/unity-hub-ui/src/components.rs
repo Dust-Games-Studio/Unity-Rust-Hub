@@ -415,6 +415,33 @@ pub fn mono<'a>(value: impl IntoFragment<'a>) -> Element<'a, UiAction> {
         .into()
 }
 
+/// A read-only command block with its exact text and a copy action.
+///
+/// iced's `text` widget is not selectable, so a command the user may need to
+/// run elsewhere gets an explicit copy path instead.
+pub fn command_block<'a>(command: &'a str) -> Element<'a, UiAction> {
+    container(
+        row![
+            text(command)
+                .size(font::MONO)
+                .font(fonts::mono())
+                .style(theme::muted_text)
+                .wrapping(Wrapping::WordOrGlyph)
+                .width(Fill),
+            icon_button(icons::COPY, "Copy command", ButtonKind::Ghost)
+                .on_press(UiAction::CopyText(command.to_string()))
+                .padding(COMPACT),
+        ]
+        .spacing(10)
+        .align_y(Center)
+        .width(Fill),
+    )
+    .padding([10.0, 12.0])
+    .width(Fill)
+    .style(theme::inset)
+    .into()
+}
+
 /// Mono text that may break inside a token: CLI codes and ids have no spaces,
 /// so word wrapping cannot keep them inside a narrow card.
 pub fn mono_wrapping<'a>(value: impl IntoFragment<'a>) -> Element<'a, UiAction> {

@@ -7,10 +7,10 @@ use unity_hub_model::{
 };
 
 use crate::components::{
-    badge, button, caption, card, card_with, detail_column, detail_mono, divided, divider,
-    error_text, field_label, hint, icon_badge, icon_button, icon_tile, list_row, loading, mono,
-    notice, page_header, refresh_button, scroll, segmented, stat_strip, status_label, text_input,
-    ButtonKind,
+    badge, button, caption, card, card_with, command_block, detail_column, detail_mono, divided,
+    divider, error_text, field_label, hint, icon_badge, icon_button, icon_tile, list_row, loading,
+    mono, notice, page_header, refresh_button, scroll, segmented, stat_strip, status_label,
+    text_input, ButtonKind,
 };
 use crate::fonts;
 use crate::icons;
@@ -245,7 +245,7 @@ fn update_flow(vm: &CliUpdateFlowVm) -> Element<'_, UiAction> {
         ]
         .spacing(8)
         .align_y(Center),
-        mono(vm.apply_command.as_str()),
+        command_block(vm.apply_command.as_str()),
     ]
     .spacing(12);
 

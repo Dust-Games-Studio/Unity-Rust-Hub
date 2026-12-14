@@ -1,4 +1,4 @@
-use iced::widget::{column, container, row};
+use iced::widget::{column, row};
 use iced::{Center, Element, Fill};
 
 use unity_hub_model::{
@@ -6,11 +6,11 @@ use unity_hub_model::{
 };
 
 use crate::components::{
-    badge, button, card, card_with, checkbox, divided, empty, error_text, hint, icon_button,
-    list_row, loading, mono, page_header, text_input, ButtonKind, COMPACT,
+    badge, button, card, card_with, checkbox, command_block, divided, empty, error_text, hint,
+    icon_button, list_row, loading, mono, page_header, text_input, ButtonKind, COMPACT,
 };
 use crate::fonts;
-use crate::icons::{self, icon};
+use crate::icons;
 use crate::theme;
 use crate::tokens::{font, spacing};
 use crate::ui::text;
@@ -462,18 +462,7 @@ fn command_line<'a>(command: &'a str) -> Element<'a, UiAction> {
         return hint("The command is not available yet.");
     }
 
-    container(
-        row![
-            icon(icons::TERMINAL, font::ICON_SMALL).style(theme::faint_text),
-            mono(command),
-        ]
-        .spacing(8)
-        .align_y(Center),
-    )
-    .padding([10.0, 12.0])
-    .width(Fill)
-    .style(theme::inset)
-    .into()
+    command_block(command)
 }
 
 fn detail<'a>(label: &'a str, value: &'a str) -> Element<'a, UiAction> {
