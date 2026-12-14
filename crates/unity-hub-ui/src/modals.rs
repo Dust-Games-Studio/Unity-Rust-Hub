@@ -810,8 +810,8 @@ fn remove_project_modal(vm: &RemoveProjectVm) -> Element<'_, UiAction> {
     dialog(
         "Remove project",
         vm.project_title.as_str(),
-        body.into(),
-        actions.into(),
+        body.boxed(),
+        actions.boxed(),
     )
 }
 
@@ -837,7 +837,8 @@ fn prune_modal(vm: &PruneEditorsVm) -> Element<'_, UiAction> {
                     .font(fonts::medium()),
                 hint("The raw NDJSON log and Cancel are on the job card. Close this dialog to reach them; closing does not stop the job."),
             ]
-            .spacing(6),
+            .spacing(6)
+            .boxed(),
         ));
     }
 
@@ -853,17 +854,23 @@ fn prune_modal(vm: &PruneEditorsVm) -> Element<'_, UiAction> {
     };
 
     if ready.is_some_and(|report| !report.unused.is_empty()) {
-        body = body.push(checkbox(
-            vm.confirm_label.clone(),
-            vm.confirmed,
-            UiAction::PruneConfirmed,
-        ));
+        body = body.push(
+            checkbox(
+                vm.confirm_label.clone(),
+                vm.confirmed,
+                UiAction::PruneConfirmed,
+            )
+            .boxed(),
+        );
         if vm.force_available {
-            body = body.push(checkbox(
-                "The running-Editor check could not complete. Remove anyway (--force).",
-                vm.force,
-                UiAction::PruneForceToggled,
-            ));
+            body = body.push(
+                checkbox(
+                    "The running-Editor check could not complete. Remove anyway (--force).",
+                    vm.force,
+                    UiAction::PruneForceToggled,
+                )
+                .boxed(),
+            );
         }
         body = body.push(hint(format!(
             "Runs `{}`. The job streams its raw log to the job card.",
@@ -883,7 +890,8 @@ fn prune_modal(vm: &PruneEditorsVm) -> Element<'_, UiAction> {
     if ready.is_some_and(|report| !report.unused.is_empty()) {
         actions = actions.push(
             icon_button(icons::TRASH, vm.remove_label.clone(), ButtonKind::Danger)
-                .on_press_maybe(vm.can_remove.then_some(UiAction::StartPruneRemove)),
+                .on_press_maybe(vm.can_remove.then_some(UiAction::StartPruneRemove))
+                .boxed(),
         );
     }
 
@@ -891,8 +899,8 @@ fn prune_modal(vm: &PruneEditorsVm) -> Element<'_, UiAction> {
         WIDE_DIALOG_WIDTH,
         "Review unused Editors",
         "The CLI reports which installed builds no registered project uses. Nothing runs until you confirm.",
-        body.into(),
-        actions.into(),
+        body.boxed(),
+        actions.boxed(),
     )
 }
 
@@ -905,7 +913,7 @@ fn prune_report_body(report: &LoadState<PruneReportVm>) -> Element<'_, UiAction>
                 prune_report_ready(report)
             ]
             .spacing(12)
-            .into(),
+            .boxed(),
             None => loading("Scanning installed Editors…"),
         },
         LoadState::Failed { error, .. } => error_text(error),
@@ -925,23 +933,28 @@ fn prune_report_ready(report: &PruneReportVm) -> Element<'_, UiAction> {
             if report.unused.len() == 1 { "" } else { "s" }
         )));
         body = body.push(
-            container(scroll(divided(
-                report
-                    .unused
-                    .iter()
-                    .map(prune_candidate_row)
-                    .collect::<Vec<_>>(),
-            )))
-            .max_height(240)
+            container(scroll(
+                divided(
+                    report
+                        .unused
+                        .iter()
+                        .map(prune_candidate_row)
+                        .collect::<Vec<_>>(),
+                )
+                .boxed(),
+            ))
+            .height(Length::Fit.max(240.0))
             .width(Fill)
-            .style(theme::outline),
+            .style(theme::outline)
+            .boxed(),
         );
         body = body.push(
             row![
                 detail_column("Reclaimable", report.reclaimable.as_str()),
                 detail_column("Removal", "Deletes the Editor folders"),
             ]
-            .spacing(20),
+            .spacing(20)
+            .boxed(),
         );
     }
 
@@ -957,7 +970,7 @@ fn prune_report_ready(report: &PruneReportVm) -> Element<'_, UiAction> {
         )));
     }
 
-    body.into()
+    body.boxed()
 }
 
 fn prune_candidate_row(candidate: &PruneCandidateVm) -> Element<'_, UiAction> {
@@ -991,7 +1004,7 @@ fn prune_candidate_row(candidate: &PruneCandidateVm) -> Element<'_, UiAction> {
     )
     .padding([10.0, 0.0])
     .width(Fill)
-    .into()
+    .boxed()
 }
 
 /// The registry-only action sits in its own outlined block so it cannot be
@@ -1042,7 +1055,7 @@ fn missing_section<'a>(vm: &'a PruneEditorsVm, report: &'a PruneReportVm) -> Ele
     .padding(16)
     .width(Fill)
     .style(theme::outline)
-    .into()
+    .boxed()
 }
 
 fn verify_modal(vm: &VerifyEditorVm) -> Element<'_, UiAction> {
@@ -1078,7 +1091,8 @@ fn verify_modal(vm: &VerifyEditorVm) -> Element<'_, UiAction> {
                 },
                 ButtonKind::Ghost,
             )
-            .on_press(UiAction::ToggleVerifyRaw),
+            .on_press(UiAction::ToggleVerifyRaw)
+            .boxed(),
         );
     }
 
@@ -1086,8 +1100,8 @@ fn verify_modal(vm: &VerifyEditorVm) -> Element<'_, UiAction> {
         WIDE_DIALOG_WIDTH,
         format!("Verify Unity {}", vm.version),
         subtitle,
-        body.into(),
-        actions.into(),
+        body.boxed(),
+        actions.boxed(),
     )
 }
 
@@ -1816,7 +1830,7 @@ fn verify_state<'a>(state: &'a LoadState<VerifyResultVm>, show_raw: bool) -> Ele
                 verify_ready(result, show_raw)
             ]
             .spacing(12)
-            .into(),
+            .boxed(),
             None => loading("Checking files and modules…"),
         },
         LoadState::Failed { error, .. } => error_text(error),
@@ -1851,16 +1865,20 @@ fn verify_ready(result: &VerifyResultVm, show_raw: bool) -> Element<'_, UiAction
         body = body.push(hint("The CLI reported no components."));
     } else {
         body = body.push(
-            container(scroll(divided(
-                result
-                    .checks
-                    .iter()
-                    .map(verify_check_row)
-                    .collect::<Vec<_>>(),
-            )))
-            .max_height(300)
+            container(scroll(
+                divided(
+                    result
+                        .checks
+                        .iter()
+                        .map(verify_check_row)
+                        .collect::<Vec<_>>(),
+                )
+                .boxed(),
+            ))
+            .height(Length::Fit.max(300.0))
             .width(Fill)
-            .style(theme::outline),
+            .style(theme::outline)
+            .boxed(),
         );
     }
 
@@ -1874,7 +1892,8 @@ fn verify_ready(result: &VerifyResultVm, show_raw: bool) -> Element<'_, UiAction
                     .style(theme::muted_text),
                 command_block(command.as_str()),
             ]
-            .spacing(6),
+            .spacing(6)
+            .boxed(),
         ));
     }
 
@@ -1886,14 +1905,15 @@ fn verify_ready(result: &VerifyResultVm, show_raw: bool) -> Element<'_, UiAction
                     .size(font::MONO)
                     .font(fonts::mono()),
             ))
-            .max_height(220)
+            .height(Length::Fit.max(220.0))
             .width(Fill)
             .padding(12)
-            .style(theme::outline),
+            .style(theme::outline)
+            .boxed(),
         );
     }
 
-    body.into()
+    body.boxed()
 }
 
 fn verify_check_row(check: &VerifyCheckVm) -> Element<'_, UiAction> {
@@ -1915,7 +1935,8 @@ fn verify_check_row(check: &VerifyCheckVm) -> Element<'_, UiAction> {
                         .padding(COMPACT),
                 ]
                 .spacing(8)
-                .align_y(Center),
+                .align_y(Center)
+                .boxed(),
             );
         }
     }
@@ -1935,7 +1956,7 @@ fn verify_check_row(check: &VerifyCheckVm) -> Element<'_, UiAction> {
     )
     .padding([10.0, 0.0])
     .width(Fill)
-    .into()
+    .boxed()
 }
 
 /// Confirm `unity self-update --rollback`. The dialog names exactly what is
@@ -1955,13 +1976,14 @@ fn rollback_cli_modal(vm: &RollbackCliVm) -> Element<'_, UiAction> {
                     .line_height(1.5)
                     .style(theme::muted_text),
             ]
-            .spacing(6),
+            .spacing(6)
+            .boxed(),
         ),
         labelled(
             "Kept version (leave empty for the most recent)",
             text_input("e.g. 1.0.0-beta.16", &vm.version_input)
                 .on_input(UiAction::CliRollbackVersionChanged)
-                .into(),
+                .boxed(),
         ),
         row![
             checkbox(
@@ -2001,8 +2023,8 @@ fn rollback_cli_modal(vm: &RollbackCliVm) -> Element<'_, UiAction> {
     dialog(
         "Roll back the Unity CLI",
         "A rollback restores a binary the CLI kept from a previous update.",
-        body.into(),
-        actions.into(),
+        body.boxed(),
+        actions.boxed(),
     )
 }
 
@@ -2015,7 +2037,7 @@ fn status_line(label: impl Into<String>, tone: Tone, glyph: char) -> Element<'st
     ]
     .spacing(8)
     .align_y(Center)
-    .into()
+    .boxed()
 }
 
 fn check_status_tone(status: CheckStatus) -> Tone {
