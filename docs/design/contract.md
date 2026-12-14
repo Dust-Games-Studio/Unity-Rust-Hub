@@ -85,7 +85,11 @@ fixture when a new state needs review.
   slot, so there is exactly one transient surface.
 - Job card: running with progress, succeeded, failed with the shared error
   rendering (stable code, CLI message, detail, and a non-retry action when the
-  mapping has one), cancelled, with collapsible-looking log area. A 1.1.0
+  mapping has one), cancelled, with collapsible-looking log area. A running
+  job's log follows new output while the view is at the bottom; scrolling up
+  suspends following and returning to the bottom resumes it. Finishing,
+  failing, or cancelling a job leaves the current scroll position alone, and
+  logs shorter than the inset are unaffected. A 1.1.0
   parallel install reports `downloads[]`; the job keeps one percentage per
   `sha256` and shows their mean, clamped to a monotonic high-water mark, so a
   frame for the second file never pushes the bar back to 0.

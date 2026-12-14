@@ -1,3 +1,5 @@
+use iced::widget::operation::Animation;
+use iced::widget::scrollable::{AbsoluteOffset, Action, Scroll, Source, Viewport};
 use iced::widget::Widget as _;
 use iced::widget::{button, column, container, row, space};
 use iced::{Center, Element, Fill, Padding};
@@ -393,6 +395,76 @@ fn tone_glyph(tone: Tone) -> char {
     }
 }
 
+/// Distance in logical pixels within which the log viewport counts as being
+/// at the bottom. Matches the snap tolerance of the scroll operations.
+const LOG_FOLLOW_EPSILON: f32 = 1.0;
+
+/// Whether a job log scroll notification should keep the view pinned to the
+/// end. Following only applies to a running job: a finished, failed, or
+/// cancelled job leaves the user's scroll position alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LogFollow {
+    Stay,
+    JumpToEnd,
+}
+
+fn log_follow(scroll: &Scroll, running: bool) -> LogFollow {
+    if !running {
+        return LogFollow::Stay;
+    }
+
+    let viewport = scroll.viewport;
+
+    // A log that fits in its inset is not scrollable, so there is nothing to
+    // follow and no notification to move.
+    if viewport.content.height <= viewport.bounds.height {
+        return LogFollow::Stay;
+    }
+
+    let at_bottom = |viewport: Viewport| viewport.distance_to_end().y <= LOG_FOLLOW_EPSILON;
+
+    match scroll.source {
+        // New output (or a resize) keeps the view pinned only if it was
+        // already at the bottom. The first layout has no origin: a running job
+        // that opens with more lines than fit starts following from the end.
+        Source::Content | Source::Resize => {
+            if scroll.origin.is_none_or(at_bottom) {
+                LogFollow::JumpToEnd
+            } else {
+                LogFollow::Stay
+            }
+        }
+        // Scrolling away suspends following; returning to the bottom resumes
+        // it by pinning the exact end offset instead of a relative position,
+        // so a later job finish cannot drag the view along with new lines.
+        Source::Wheel | Source::Touch | Source::Scrollbar | Source::AutoScroll => {
+            if at_bottom(viewport) {
+                LogFollow::JumpToEnd
+            } else {
+                LogFollow::Stay
+            }
+        }
+        Source::Operation | Source::Action => LogFollow::Stay,
+    }
+}
+
+fn log_scroll_action(scroll: Scroll, running: bool) -> Action<UiAction> {
+    if log_follow(&scroll, running) != LogFollow::JumpToEnd {
+        return Action::None;
+    }
+
+    let viewport = scroll.viewport;
+    let bottom = (viewport.content.height - viewport.bounds.height).max(0.0);
+
+    Action::ScrollTo(
+        AbsoluteOffset {
+            x: None,
+            y: Some(bottom),
+        },
+        Animation::Instant,
+    )
+}
+
 fn job_view(job: &JobVm) -> Element<'_, UiAction> {
     let (tone, glyph) = match job.phase {
         JobPhase::Succeeded => (Tone::Success, icons::CIRCLE_CHECK),
@@ -495,7 +567,8 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
                             .line_height(1.55)
                             .style(theme::muted_text),
                     )
-                    .height(160),
+                    .height(160)
+                    .on_scroll(move |scroll| log_scroll_action(scroll, running)),
                 )
                 .padding([12.0, 14.0])
                 .width(Fill)
@@ -549,5 +622,138 @@ pub fn page_label(page: Page) -> &'static str {
         Page::Diagnostics => "Diagnostics",
         Page::Changelog => "Changelog",
         Page::Settings => "Settings",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::widget::scrollable::Offset;
+    use iced::{Rectangle, Size};
+
+    const VIEWPORT_HEIGHT: f32 = 160.0;
+
+    fn viewport(content_height: f32, offset_y: f32) -> Viewport {
+        Viewport {
+            x: Offset::Absolute(0.0),
+            y: Offset::Absolute(offset_y),
+            bounds: Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: 300.0,
+                height: VIEWPORT_HEIGHT,
+            },
+            content: Size::new(300.0, content_height),
+        }
+    }
+
+    fn scroll(source: Source, origin: Option<Viewport>, viewport: Viewport) -> Scroll {
+        Scroll {
+            viewport,
+            origin,
+            source,
+            target: None,
+        }
+    }
+
+    fn assert_jump_to_end(scroll: Scroll, running: bool, expected_y: f32) {
+        assert_eq!(log_follow(&scroll, running), LogFollow::JumpToEnd);
+
+        match log_scroll_action(scroll, running) {
+            Action::ScrollTo(AbsoluteOffset { x, y }, Animation::Instant) => {
+                assert_eq!(x, None);
+                assert_eq!(y, Some(expected_y));
+            }
+            other => panic!("expected an immediate scroll to the end, got {other:?}"),
+        }
+    }
+
+    fn assert_stay(scroll: Scroll, running: bool) {
+        assert_eq!(log_follow(&scroll, running), LogFollow::Stay);
+        assert!(matches!(log_scroll_action(scroll, running), Action::None));
+    }
+
+    #[test]
+    fn running_log_follows_new_output_from_the_bottom() {
+        // The old viewport ended at 500 - 160 = 340; new output grows the log
+        // to 600 while the absolute offset stays put.
+        let scroll = scroll(
+            Source::Content,
+            Some(viewport(500.0, 340.0)),
+            viewport(600.0, 340.0),
+        );
+
+        assert_jump_to_end(scroll, true, 440.0);
+    }
+
+    #[test]
+    fn running_log_with_an_unknown_origin_starts_at_the_end() {
+        let scroll = scroll(Source::Content, None, viewport(600.0, 0.0));
+
+        assert_jump_to_end(scroll, true, 440.0);
+    }
+
+    #[test]
+    fn scrolling_up_suspends_following_and_returning_to_the_bottom_resumes() {
+        let scrolled_up = scroll(
+            Source::Wheel,
+            Some(viewport(600.0, 440.0)),
+            viewport(600.0, 200.0),
+        );
+        assert_stay(scrolled_up, true);
+
+        // New output while scrolled up leaves the view where it was.
+        let new_output = scroll(
+            Source::Content,
+            Some(viewport(600.0, 200.0)),
+            viewport(700.0, 200.0),
+        );
+        assert_stay(new_output, true);
+
+        // Returning to the bottom resumes following on the next output.
+        let back_at_bottom = scroll(
+            Source::Wheel,
+            Some(viewport(700.0, 200.0)),
+            viewport(700.0, 540.0),
+        );
+        assert_jump_to_end(back_at_bottom, true, 540.0);
+    }
+
+    #[test]
+    fn finished_job_never_yanks_the_view() {
+        // The job finishes while its log grows: even from the old bottom the
+        // absolute offset stays where it was.
+        let content_growth = scroll(
+            Source::Content,
+            Some(viewport(500.0, 340.0)),
+            viewport(600.0, 340.0),
+        );
+        assert_stay(content_growth, false);
+
+        let resize = scroll(
+            Source::Resize,
+            Some(viewport(600.0, 440.0)),
+            viewport(600.0, 440.0),
+        );
+        assert_stay(resize, false);
+
+        let user_scrolls_to_bottom = scroll(
+            Source::Wheel,
+            Some(viewport(600.0, 100.0)),
+            viewport(600.0, 440.0),
+        );
+        assert_stay(user_scrolls_to_bottom, false);
+    }
+
+    #[test]
+    fn short_log_is_unaffected() {
+        // A log shorter than the inset produces no scroll range and no jump.
+        let scroll = scroll(
+            Source::Content,
+            Some(viewport(80.0, 0.0)),
+            viewport(100.0, 0.0),
+        );
+
+        assert_stay(scroll, true);
     }
 }

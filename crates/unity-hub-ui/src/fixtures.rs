@@ -436,6 +436,10 @@ pub fn all() -> Vec<Fixture> {
             view_model: job_running(),
         },
         Fixture {
+            name: "Job · running long log",
+            view_model: job_running_long_log(),
+        },
+        Fixture {
             name: "Job · failed",
             view_model: job_failed(),
         },
@@ -2808,6 +2812,17 @@ fn job_running() -> ViewModel {
     vm
 }
 
+fn job_running_long_log() -> ViewModel {
+    let mut vm = job_running();
+    if let Some(job) = &mut vm.shell.job {
+        job.logs = (1..=24)
+            .map(|line| format!("[{line:02}] module {line} downloaded 384 MB of 512 MB\n"))
+            .collect::<String>()
+            .into();
+    }
+    vm
+}
+
 fn advisory_update() -> ViewModel {
     let mut vm = overview();
     vm.shell.notifications = vec![NotificationVm {
@@ -3857,5 +3872,14 @@ mod tests {
 
         let job = vm.shell.job.as_ref().expect("fixture needs a job");
         assert_eq!(job.phase, JobPhase::Running);
+    }
+
+    #[test]
+    fn running_job_long_log_fixture_overflows_the_log_inset() {
+        let vm = fixture("Job · running long log");
+        let job = vm.shell.job.as_ref().expect("fixture needs a job");
+
+        assert_eq!(job.phase, JobPhase::Running);
+        assert!(job.logs.lines().count() >= 20);
     }
 }
