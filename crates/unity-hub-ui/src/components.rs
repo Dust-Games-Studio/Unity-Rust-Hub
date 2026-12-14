@@ -1,4 +1,5 @@
 use iced::widget::text::{IntoFragment, Wrapping};
+use iced::widget::Widget as _;
 use iced::widget::{
     column, container, row, rule, space, Button, Checkbox, Column, Scrollable, TextInput,
 };
@@ -39,8 +40,10 @@ impl ButtonKind {
     }
 }
 
+/// The label is boxed into the button's default `Element` content, so callers
+/// keep chaining `.on_press` and `.padding` on the returned widget.
 pub fn button<'a>(label: impl IntoFragment<'a>, kind: ButtonKind) -> Button<'a, UiAction> {
-    iced::widget::button(text(label).size(font::BUTTON).font(fonts::medium()))
+    iced::widget::button(text(label).size(font::BUTTON).font(fonts::medium()).boxed())
         .padding([11.0, 18.0])
         .style(kind.style())
 }
@@ -56,7 +59,8 @@ pub fn icon_button<'a>(
             text(label).size(font::BUTTON).font(fonts::medium()),
         ]
         .spacing(8)
-        .align_y(Center),
+        .align_y(Center)
+        .boxed(),
     )
     .padding([11.0, 18.0])
     .style(kind.style())
@@ -65,7 +69,7 @@ pub fn icon_button<'a>(
 /// A square button holding only an icon. Callers add `.on_press` and may
 /// override the padding for tighter rows.
 pub fn icon_only<'a>(glyph: char, kind: ButtonKind) -> Button<'a, UiAction> {
-    iced::widget::button(icon(glyph, font::ICON_SMALL))
+    iced::widget::button(icon(glyph, font::ICON_SMALL).boxed())
         .padding([8.0, 9.0])
         .style(kind.style())
 }
@@ -80,17 +84,17 @@ pub fn segmented<'a>(options: Vec<(String, bool, UiAction)>) -> Element<'a, UiAc
                     .padding([7.0, 14.0])
                     .style(theme::segment(selected))
                     .on_press(action)
-                    .into()
+                    .boxed()
             })
             .collect::<Vec<_>>())
         .spacing(2),
     )
     .padding(4)
     .style(theme::segmented)
-    .into()
+    .boxed()
 }
 
-pub fn text_input<'a>(placeholder: &str, value: &str) -> TextInput<'a, UiAction> {
+pub fn text_input<'a>(placeholder: &'a str, value: &'a str) -> TextInput<'a, UiAction> {
     iced::widget::text_input(placeholder, value)
         .padding([11.0, 14.0])
         .size(ui::font_size(font::BODY_LARGE))
@@ -98,13 +102,30 @@ pub fn text_input<'a>(placeholder: &str, value: &str) -> TextInput<'a, UiAction>
         .style(theme::text_input)
 }
 
-pub fn search_input<'a>(placeholder: &str, value: &str) -> TextInput<'a, UiAction> {
-    iced::widget::text_input(placeholder, value)
-        .padding([12.0, 18.0])
-        .size(ui::font_size(font::BODY_LARGE))
-        .font(fonts::regular())
-        .icon(icons::input_icon(icons::SEARCH, font::ICON_SMALL))
-        .style(theme::search_input)
+/// A pill-shaped search field with a leading glyph.
+///
+/// iced 0.15 removed the text-input icon API, so the glyph is composed beside
+/// the input rather than painted inside it. The helper takes `on_input`
+/// because the composed row is an `Element` and cannot be chained further.
+pub fn search_input<'a>(
+    placeholder: &'a str,
+    value: &'a str,
+    on_input: impl Fn(String) -> UiAction + 'a,
+) -> Element<'a, UiAction> {
+    row![
+        icon(icons::SEARCH, font::ICON_SMALL).style(theme::faint_text),
+        iced::widget::text_input(placeholder, value)
+            .on_input(on_input)
+            .padding([12.0, 18.0])
+            .size(ui::font_size(font::BODY_LARGE))
+            .font(fonts::regular())
+            .style(theme::search_input)
+            .width(Fill),
+    ]
+    .spacing(8)
+    .align_y(Center)
+    .width(Fill)
+    .boxed()
 }
 
 pub fn checkbox<'a>(
@@ -137,12 +158,16 @@ pub const SCROLL_GUTTER: f32 = SCROLLBAR_LANE + spacing::XS;
 /// scroll's right edge instead of reserving layout space, so the content is
 /// inset by [`SCROLL_GUTTER`] and the thumb never sits on top of it.
 pub fn scroll<'a>(content: impl Into<Element<'a, UiAction>>) -> Scrollable<'a, UiAction> {
-    iced::widget::scrollable(container(content).padding(Padding {
-        top: 0.0,
-        right: SCROLL_GUTTER,
-        bottom: 0.0,
-        left: 0.0,
-    }))
+    iced::widget::scrollable(
+        container(content.into())
+            .padding(Padding {
+                top: 0.0,
+                right: SCROLL_GUTTER,
+                bottom: 0.0,
+                left: 0.0,
+            })
+            .boxed(),
+    )
     .direction(iced::widget::scrollable::Direction::Vertical(
         iced::widget::scrollable::Scrollbar::new()
             .width(SCROLLBAR_WIDTH)
@@ -156,7 +181,7 @@ pub fn scroll<'a>(content: impl Into<Element<'a, UiAction>>) -> Scrollable<'a, U
 pub fn scroll_horizontal<'a>(
     content: impl Into<Element<'a, UiAction>>,
 ) -> Scrollable<'a, UiAction> {
-    iced::widget::scrollable(content)
+    iced::widget::scrollable(content.into())
         .direction(iced::widget::scrollable::Direction::Horizontal(
             iced::widget::scrollable::Scrollbar::new()
                 .width(SCROLLBAR_WIDTH)
@@ -186,29 +211,30 @@ pub fn page_header<'a>(
         Some(actions) => row![heading, actions]
             .spacing(16)
             .align_y(iced::Alignment::End)
-            .into(),
-        None => heading.into(),
+            .boxed(),
+        None => heading.boxed(),
     }
 }
 
 pub fn refresh_button<'a>() -> Element<'a, UiAction> {
     icon_button(icons::REFRESH, "Refresh", ButtonKind::Secondary)
         .on_press(UiAction::Refresh)
-        .into()
+        .boxed()
 }
 
 pub fn card_title<'a>(title: impl IntoFragment<'a>) -> Element<'a, UiAction> {
     text(title)
         .size(font::CARD_TITLE)
         .font(fonts::semibold())
-        .into()
+        .boxed()
 }
 
 pub fn card<'a>(title: &'a str, body: Element<'a, UiAction>) -> Element<'a, UiAction> {
     surface(
         column![card_title(title), body]
             .spacing(spacing::CARD_GAP)
-            .width(Fill),
+            .width(Fill)
+            .boxed(),
     )
 }
 
@@ -224,17 +250,18 @@ pub fn card_with<'a>(
             body
         ]
         .spacing(spacing::CARD_GAP)
-        .width(Fill),
+        .width(Fill)
+        .boxed(),
     )
 }
 
 /// A card surface without a title.
 pub fn surface<'a>(content: impl Into<Element<'a, UiAction>>) -> Element<'a, UiAction> {
-    container(content)
+    container(content.into())
         .padding(spacing::CARD)
         .width(Fill)
         .style(theme::card)
-        .into()
+        .boxed()
 }
 
 /// Big numbers over uppercase captions, separated by hairlines.
@@ -243,7 +270,7 @@ pub fn stat_strip<'a>(stats: Vec<(String, String, Option<Tone>)>) -> Element<'a,
     for (index, (value, label, tone)) in stats.into_iter().enumerate() {
         if index > 0 {
             // A Fill-height rule stretches to the tallest cell.
-            cells = cells.push(rule::vertical(1).style(theme::divider));
+            cells = cells.push(rule::vertical(1).style(theme::divider).boxed());
         }
         let value = text(value).size(font::STAT).font(fonts::semibold());
         let value = match tone {
@@ -253,19 +280,20 @@ pub fn stat_strip<'a>(stats: Vec<(String, String, Option<Tone>)>) -> Element<'a,
         cells = cells.push(
             container(column![value, caption(label)].spacing(6))
                 .padding([20.0, 22.0])
-                .width(Fill),
+                .width(Fill)
+                .boxed(),
         );
     }
 
-    container(cells).width(Fill).style(theme::card).into()
+    container(cells).width(Fill).style(theme::card).boxed()
 }
 
 pub fn divider<'a>() -> Element<'a, UiAction> {
-    rule::horizontal(1).style(theme::divider).into()
+    rule::horizontal(1).style(theme::divider).boxed()
 }
 
 /// Stacks `items` with hairlines between them.
-pub fn divided<'a>(items: Vec<Element<'a, UiAction>>) -> Column<'a, UiAction> {
+pub fn divided<'a>(items: Vec<Element<'a, UiAction>>) -> Column<Element<'a, UiAction>> {
     let mut list = column![];
     for (index, item) in items.into_iter().enumerate() {
         if index > 0 {
@@ -278,10 +306,10 @@ pub fn divided<'a>(items: Vec<Element<'a, UiAction>>) -> Column<'a, UiAction> {
 
 /// A list row with the standard vertical rhythm.
 pub fn list_row<'a>(content: impl Into<Element<'a, UiAction>>) -> Element<'a, UiAction> {
-    container(content)
+    container(content.into())
         .padding([spacing::ROW, 0.0])
         .width(Fill)
-        .into()
+        .boxed()
 }
 
 pub fn cell<'a>(
@@ -292,7 +320,7 @@ pub fn cell<'a>(
         .width(width)
         .align_y(iced::Alignment::Center)
         .clip(true)
-        .into()
+        .boxed()
 }
 
 /// A titled group of settings-style rows inside one card.
@@ -306,7 +334,7 @@ pub fn group<'a>(title: &'a str, rows: Vec<Element<'a, UiAction>>) -> Element<'a
     ]
     .spacing(10)
     .width(Fill)
-    .into()
+    .boxed()
 }
 
 /// A settings row: a label (and optional hint) on the left, a value or
@@ -321,7 +349,12 @@ pub fn setting_row<'a>(
         left = left.push(hint(hint_text));
     }
 
-    list_row(row![left.width(Fill), trailing].spacing(16).align_y(Center))
+    list_row(
+        row![left.width(Fill), trailing]
+            .spacing(16)
+            .align_y(Center)
+            .boxed(),
+    )
 }
 
 pub fn empty<'a>(title: &'a str, description: &'a str) -> Element<'a, UiAction> {
@@ -337,7 +370,7 @@ pub fn empty<'a>(title: &'a str, description: &'a str) -> Element<'a, UiAction> 
     .padding(32)
     .width(Fill)
     .center_x(Fill)
-    .into()
+    .boxed()
 }
 
 /// A grey rounded square holding an icon.
@@ -347,7 +380,7 @@ pub fn icon_tile<'a>(glyph: char, tone: Tone, size: f32) -> Element<'a, UiAction
         .height(size)
         .center(size)
         .style(theme::icon_tile(tone))
-        .into()
+        .boxed()
 }
 
 /// A grey rounded square holding a letter.
@@ -367,7 +400,7 @@ pub fn initial_tile<'a>(title: &str, size: f32) -> Element<'a, UiAction> {
     .height(size)
     .center(size)
     .style(theme::icon_tile(Tone::Neutral))
-    .into()
+    .boxed()
 }
 
 /// Uppercase caption: stat labels, table headers, group titles.
@@ -376,7 +409,7 @@ pub fn caption<'a>(label: impl Into<String>) -> Element<'a, UiAction> {
         .size(font::CAPTION)
         .font(fonts::medium())
         .style(theme::faint_text)
-        .into()
+        .boxed()
 }
 
 /// Small faint label above a value or a form control.
@@ -384,7 +417,7 @@ pub fn field_label<'a>(label: impl IntoFragment<'a>) -> Element<'a, UiAction> {
     text(label)
         .size(font::SMALL)
         .style(theme::faint_text)
-        .into()
+        .boxed()
 }
 
 pub fn detail_column<'a>(label: &'a str, value: impl IntoFragment<'a>) -> Element<'a, UiAction> {
@@ -396,7 +429,7 @@ pub fn detail_column<'a>(label: &'a str, value: impl IntoFragment<'a>) -> Elemen
     ]
     .spacing(3)
     .width(Fill)
-    .into()
+    .boxed()
 }
 
 /// A detail whose value is a path, command, or identifier.
@@ -404,7 +437,7 @@ pub fn detail_mono<'a>(label: &'a str, value: impl IntoFragment<'a>) -> Element<
     column![field_label(label), mono(value)]
         .spacing(3)
         .width(Fill)
-        .into()
+        .boxed()
 }
 
 pub fn mono<'a>(value: impl IntoFragment<'a>) -> Element<'a, UiAction> {
@@ -412,7 +445,7 @@ pub fn mono<'a>(value: impl IntoFragment<'a>) -> Element<'a, UiAction> {
         .size(font::MONO)
         .font(fonts::mono())
         .style(theme::muted_text)
-        .into()
+        .boxed()
 }
 
 /// A read-only command block with its exact text and a copy action.
@@ -439,7 +472,7 @@ pub fn command_block<'a>(command: &'a str) -> Element<'a, UiAction> {
     .padding([10.0, 12.0])
     .width(Fill)
     .style(theme::inset)
-    .into()
+    .boxed()
 }
 
 /// Mono text that may break inside a token: CLI codes and ids have no spaces,
@@ -450,14 +483,14 @@ pub fn mono_wrapping<'a>(value: impl IntoFragment<'a>) -> Element<'a, UiAction> 
         .font(fonts::mono())
         .style(theme::muted_text)
         .wrapping(Wrapping::WordOrGlyph)
-        .into()
+        .boxed()
 }
 
 pub fn badge(label: impl Into<String>, tone: Tone) -> Element<'static, UiAction> {
     container(text(label.into()).size(font::BADGE).font(fonts::medium()))
         .padding([3.0, 10.0])
         .style(theme::badge(tone))
-        .into()
+        .boxed()
 }
 
 pub fn icon_badge(glyph: char, label: impl Into<String>, tone: Tone) -> Element<'static, UiAction> {
@@ -471,7 +504,7 @@ pub fn icon_badge(glyph: char, label: impl Into<String>, tone: Tone) -> Element<
     )
     .padding([3.0, 10.0])
     .style(theme::badge(tone))
-    .into()
+    .boxed()
 }
 
 pub fn status_dot(tone: Tone) -> Element<'static, UiAction> {
@@ -480,7 +513,7 @@ pub fn status_dot(tone: Tone) -> Element<'static, UiAction> {
         .width(size)
         .height(size)
         .style(theme::status_dot(tone))
-        .into()
+        .boxed()
 }
 
 /// A dot followed by a short colored label ("active", "Editor not installed").
@@ -493,7 +526,7 @@ pub fn status_label(label: impl Into<String>, tone: Tone) -> Element<'static, Ui
     ]
     .spacing(6)
     .align_y(Center)
-    .into()
+    .boxed()
 }
 
 /// A tinted callout with a leading icon.
@@ -505,7 +538,7 @@ pub fn notice<'a>(
     container(
         row![
             icon(glyph, font::ICON).style(theme::tone_text(tone)),
-            container(content).width(Fill),
+            container(content.into()).width(Fill),
         ]
         .spacing(12)
         .align_y(iced::Alignment::Start),
@@ -513,7 +546,7 @@ pub fn notice<'a>(
     .padding([14.0, 16.0])
     .width(Fill)
     .style(theme::notice_card(tone))
-    .into()
+    .boxed()
 }
 
 /// Inline error message for a failed read: stable code, the CLI's message,
@@ -522,14 +555,19 @@ pub fn error_text(error: &UiError) -> Element<'_, UiAction> {
     let mut body = column![].spacing(6).width(Fill);
 
     if !error.code.trim().is_empty() {
-        body = body.push(row![badge(error.code.clone(), Tone::Danger)].spacing(8));
+        body = body.push(
+            row![badge(error.code.clone(), Tone::Danger)]
+                .spacing(8)
+                .boxed(),
+        );
     }
 
     body = body.push(
         text(error.message.as_str())
             .size(font::BODY)
             .style(theme::danger_text)
-            .width(Fill),
+            .width(Fill)
+            .boxed(),
     );
 
     if let Some(detail) = &error.detail {
@@ -538,7 +576,8 @@ pub fn error_text(error: &UiError) -> Element<'_, UiAction> {
                 text(detail.trim())
                     .size(font::SMALL)
                     .style(theme::muted_text)
-                    .width(Fill),
+                    .width(Fill)
+                    .boxed(),
             );
         }
     }
@@ -555,11 +594,12 @@ pub fn error_text(error: &UiError) -> Element<'_, UiAction> {
                 text(command.as_str())
                     .size(font::MONO)
                     .font(fonts::mono())
-                    .width(Fill),
+                    .width(Fill)
+                    .boxed(),
             );
         }
 
-        body = body.push(row);
+        body = body.push(row.boxed());
     }
 
     row![
@@ -568,7 +608,7 @@ pub fn error_text(error: &UiError) -> Element<'_, UiAction> {
     ]
     .spacing(8)
     .align_y(iced::Alignment::Start)
-    .into()
+    .boxed()
 }
 
 /// Inline "work in progress" status line.
@@ -579,14 +619,14 @@ pub fn loading<'a>(label: impl IntoFragment<'a>) -> Element<'a, UiAction> {
     ]
     .spacing(8)
     .align_y(Center)
-    .into()
+    .boxed()
 }
 
 pub fn hint<'a>(label: impl IntoFragment<'a>) -> Element<'a, UiAction> {
     text(label)
         .size(font::SMALL)
         .style(theme::faint_text)
-        .into()
+        .boxed()
 }
 
 /// The padding a pick list needs to match the inputs.

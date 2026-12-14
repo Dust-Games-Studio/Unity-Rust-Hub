@@ -62,9 +62,11 @@ pub fn view(vm: &ProjectsVm) -> Element<'_, UiAction> {
             Some(actions.into()),
         ),
         row![
-            search_input("Filter by name, path, or version", &vm.search)
-                .on_input(UiAction::ProjectSearchChanged)
-                .width(Fill),
+            search_input(
+                "Filter by name, path, or version",
+                &vm.search,
+                UiAction::ProjectSearchChanged,
+            ),
             text(format!(
                 "{} of {} projects",
                 vm.visible_count, vm.total_count
