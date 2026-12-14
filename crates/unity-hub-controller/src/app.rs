@@ -19,6 +19,7 @@ use unity_core::models::{
     SkillRefreshRow, TemplateBrief, TemplateCreateOptions, TemplateFilter, TemplateInfo,
     TemplatePackOptions, TrackedSkillInstall, VerifyComponent,
 };
+use unity_core::runner::{upgrade_needs_cloud_choice, UpgradeCloud};
 use unity_core::surface::{cli_code, error_code};
 use unity_core::versions::{
     validate_archive_path, validate_output_dir, validate_package_id, validate_project_name,
@@ -48,8 +49,8 @@ use unity_hub_model::{
     TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm,
     ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm,
     ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm,
-    ToolUpdateVm, ToolchainVm, UiAction, UiError, UpdateVm, UpgradeProjectVm, VerifyCheckVm,
-    VerifyEditorVm, VerifyResultVm, ViewModel,
+    ToolUpdateVm, ToolchainVm, UiAction, UiError, UpdateVm, UpgradeCloudChoice, UpgradeProjectVm,
+    VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
 };
 
 use crate::jobs::{DownloadStatus, JobManager, JobStarted, JobState, StreamKind};
@@ -955,7 +956,11 @@ pub struct App {
     pub project_search: String,
     pub project_search_index: Vec<ProjectSearchKey>,
     pub upgrade_target: Option<String>,
+    pub upgrade_cloud: UpgradeCloudChoice,
+    pub upgrade_cloud_project: String,
     pub upgrade_confirmed: bool,
+    /// The last project-upgrade failure, kept for the open dialog's retry.
+    pub upgrade_error: Option<UnityError>,
     pub app_settings: AppSettings,
     pub cli_path_input: String,
     pub config_dir: Option<String>,
@@ -1071,6 +1076,8 @@ pub enum Message {
     OpenProject(String),
     OpenUpgrade(String),
     UpgradeTargetChanged(String),
+    UpgradeCloudChoiceChanged(UpgradeCloudChoice),
+    UpgradeCloudProjectChanged(String),
     UpgradeConfirmed(bool),
     StartUpgrade,
     InstallSkill(String),
@@ -1280,6 +1287,8 @@ impl From<UiAction> for Message {
             UiAction::OpenProject(path) => Self::OpenProject(path),
             UiAction::OpenProjectUpgrade(path) => Self::OpenUpgrade(path),
             UiAction::UpgradeTargetChanged(version) => Self::UpgradeTargetChanged(version),
+            UiAction::UpgradeCloudChoiceChanged(choice) => Self::UpgradeCloudChoiceChanged(choice),
+            UiAction::UpgradeCloudProjectChanged(value) => Self::UpgradeCloudProjectChanged(value),
             UiAction::UpgradeConfirmed(value) => Self::UpgradeConfirmed(value),
             UiAction::StartUpgrade => Self::StartUpgrade,
             UiAction::InstallSkill(client) => Self::InstallSkill(client),
@@ -1460,7 +1469,10 @@ impl App {
             project_search: String::new(),
             project_search_index: Vec::new(),
             upgrade_target: None,
+            upgrade_cloud: UpgradeCloudChoice::NoCloud,
+            upgrade_cloud_project: String::new(),
             upgrade_confirmed: false,
+            upgrade_error: None,
             cli_path_input: app_settings.cli_path.clone().unwrap_or_default(),
             app_settings,
             config_dir: settings::config_dir().map(|path| path.display().to_string()),
@@ -2787,6 +2799,8 @@ impl App {
                 self.prune_error = None;
                 self.verify_show_raw = false;
                 self.rollback_confirmed = false;
+                self.upgrade_confirmed = false;
+                self.upgrade_error = None;
                 Task::none()
             }
             Message::ToggleDialogModule(id, value) => {
@@ -3115,12 +3129,26 @@ impl App {
                 };
                 self.upgrade_target = self.first_other_editor_version(&project.version);
                 self.upgrade_confirmed = false;
+                self.upgrade_cloud = UpgradeCloudChoice::NoCloud;
+                self.upgrade_cloud_project.clear();
+                self.upgrade_error = None;
                 self.modal = Modal::UpgradeProject(project);
                 self.refresh_running_editors()
             }
             Message::UpgradeTargetChanged(version) => {
                 self.upgrade_target = Some(version);
                 self.upgrade_confirmed = false;
+                self.upgrade_error = None;
+                Task::none()
+            }
+            Message::UpgradeCloudChoiceChanged(choice) => {
+                self.upgrade_cloud = choice;
+                self.upgrade_error = None;
+                Task::none()
+            }
+            Message::UpgradeCloudProjectChanged(value) => {
+                self.upgrade_cloud_project = value;
+                self.upgrade_error = None;
                 Task::none()
             }
             Message::UpgradeConfirmed(value) => {
@@ -3135,7 +3163,7 @@ impl App {
                 let Some(target) = self.upgrade_target.clone() else {
                     return Task::none();
                 };
-                if !self.upgrade_confirmed {
+                if !self.upgrade_confirmed || self.job_running() {
                     return Task::none();
                 }
                 // Best-effort UX guard. The CLI still owns the authoritative
@@ -3154,13 +3182,28 @@ impl App {
                     );
                     return Task::none();
                 }
-                match self.cli.upgrade_project_spec(&project_path, &target) {
+                let cloud = match self.upgrade_cloud {
+                    UpgradeCloudChoice::NoCloud => UpgradeCloud::NoCloud,
+                    UpgradeCloudChoice::NewCloud => UpgradeCloud::NewCloud,
+                    UpgradeCloudChoice::ExistingCloud => UpgradeCloud::ExistingCloud,
+                };
+                let cloud_project = (self.upgrade_cloud == UpgradeCloudChoice::ExistingCloud)
+                    .then_some(self.upgrade_cloud_project.trim())
+                    .filter(|value| !value.is_empty());
+                match self
+                    .cli
+                    .upgrade_project_spec(&project_path, &target, cloud, cloud_project)
+                {
                     Ok(spec) => {
                         if self.start_job("project-upgrade", spec) {
-                            self.modal = Modal::None;
+                            // The dialog stays open while the job runs, so a
+                            // failure keeps the target and Cloud choice on
+                            // screen for a retry.
+                            self.upgrade_error = None;
                         }
                     }
                     Err(error) => {
+                        self.upgrade_error = Some(error.clone());
                         self.notifications.push_error(&error);
                     }
                 }
@@ -4423,6 +4466,27 @@ impl App {
 
         if kind == "skill-install" || kind == "skill-refresh" {
             self.note_skill_outcome(&kind, state, result.as_ref());
+        }
+
+        if kind == "project-upgrade" {
+            match state {
+                JobState::Succeeded => {
+                    if matches!(self.modal, Modal::UpgradeProject(_)) {
+                        self.modal = Modal::None;
+                    }
+                    self.upgrade_confirmed = false;
+                    self.upgrade_error = None;
+                }
+                // Keep the dialog open with the target and Cloud choice; the
+                // error is rendered there and the command is still copyable.
+                JobState::Failed | JobState::Cancelled => {
+                    self.upgrade_confirmed = false;
+                    if let Some(error) = &error {
+                        self.upgrade_error = Some(error.clone());
+                    }
+                }
+                JobState::Running => {}
+            }
         }
 
         let task = if let Some(tool) = tool_update_target(kind.as_str()) {
@@ -6946,6 +7010,28 @@ impl App {
                     }
                 }
                 let target_note = self.upgrade_target_note(&target_options);
+                let cloud_choice_required = self
+                    .upgrade_target
+                    .as_deref()
+                    .is_some_and(upgrade_needs_cloud_choice);
+                let upgrade_running = self
+                    .active_job
+                    .as_ref()
+                    .is_some_and(|job| job.kind == "project-upgrade" && job.is_running());
+                let existing_ready = self.upgrade_cloud != UpgradeCloudChoice::ExistingCloud
+                    || !self.upgrade_cloud_project.trim().is_empty();
+                let can_upgrade = self.upgrade_confirmed
+                    && self.upgrade_target.is_some()
+                    && !self.job_running()
+                    && (!cloud_choice_required || existing_ready);
+                let error = self.upgrade_error.as_ref().map(|error| {
+                    self.ui_error(
+                        error,
+                        ErrorContext::Job {
+                            kind: "project-upgrade".to_string(),
+                        },
+                    )
+                });
 
                 Some(ModalVm::UpgradeProject(UpgradeProjectVm {
                     project_title: project.title.clone(),
@@ -6956,7 +7042,12 @@ impl App {
                     target_note,
                     selected_target: self.upgrade_target.clone(),
                     confirmed: self.upgrade_confirmed,
-                    can_upgrade: self.upgrade_confirmed && self.upgrade_target.is_some(),
+                    can_upgrade,
+                    cloud_choice_required,
+                    cloud_choice: self.upgrade_cloud,
+                    cloud_project: self.upgrade_cloud_project.clone(),
+                    job_running: upgrade_running,
+                    error,
                 }))
             }
             Modal::RemoveProject(project) => Some(ModalVm::RemoveProject(RemoveProjectVm {
@@ -9668,6 +9759,73 @@ mod tests {
 
         assert!(app.running.loading);
         assert!(matches!(app.modal, Modal::UpgradeProject(_)));
+    }
+
+    #[test]
+    fn upgrade_to_unity_7_offers_and_passes_the_cloud_choice() {
+        let (mut app, _) = App::boot();
+        app.cli.set_override_path(Some(startable_cli()));
+        let dir = std::env::temp_dir().join(format!(
+            "unity-rust-hub-upgrade-cloud-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.to_string_lossy().to_string();
+        app.projects.data = Some(vec![project("Alpha", &path, "6000.6.6f1")]);
+        app.editors.data = Some(vec![Editor {
+            version: "7000.0.0f1".to_string(),
+            ..Editor::default()
+        }]);
+
+        let _ = app.update(Message::OpenUpgrade(path.clone()));
+        let view = app.view_model();
+        let Some(ModalVm::UpgradeProject(upgrade)) = view.modal else {
+            panic!("expected the upgrade dialog")
+        };
+        assert!(upgrade.cloud_choice_required);
+        assert_eq!(upgrade.cloud_choice, UpgradeCloudChoice::NoCloud);
+        assert!(!upgrade.can_upgrade);
+
+        let _ = app.update(Message::UpgradeConfirmed(true));
+        let view = app.view_model();
+        let Some(ModalVm::UpgradeProject(upgrade)) = view.modal else {
+            panic!("expected the upgrade dialog")
+        };
+        assert!(upgrade.can_upgrade, "No Cloud needs no extra input");
+
+        let _ = app.update(Message::UpgradeCloudChoiceChanged(
+            UpgradeCloudChoice::ExistingCloud,
+        ));
+        let view = app.view_model();
+        let Some(ModalVm::UpgradeProject(upgrade)) = view.modal else {
+            panic!("expected the upgrade dialog")
+        };
+        assert!(upgrade.cloud_choice_required);
+        assert!(
+            !upgrade.can_upgrade,
+            "an existing project needs its id or name"
+        );
+
+        let _ = app.update(Message::UpgradeCloudProjectChanged(
+            "My Team Project".to_string(),
+        ));
+        let view = app.view_model();
+        let Some(ModalVm::UpgradeProject(upgrade)) = view.modal else {
+            panic!("expected the upgrade dialog")
+        };
+        assert!(upgrade.can_upgrade);
+
+        let _ = app.update(Message::StartUpgrade);
+        let job = app.active_job.as_ref().expect("the upgrade job starts");
+        assert!(job.command.contains("--cloud-project"), "{}", job.command);
+        assert!(job.command.contains("My Team Project"), "{}", job.command);
+        assert!(
+            matches!(app.modal, Modal::UpgradeProject(_)),
+            "the dialog stays open for a retry"
+        );
+
+        let _ = app.jobs.cancel(&job.id);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

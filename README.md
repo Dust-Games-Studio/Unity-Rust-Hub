@@ -139,7 +139,9 @@ update target.
 - **Projects** — every project in the Hub registry, its Editor version and architecture,
   render pipeline, build target, cloud/VCS badges, an Open action, and a guarded upgrade
   dialog. "Editor not installed" matches both version and architecture, and a target
-  version with two builds is explained rather than silently resolved.
+  version with two builds is explained rather than silently resolved. Upgrades to Unity
+  6.7 or later ask for the Cloud choice the CLI requires (No Cloud, New Cloud, or an
+  existing project) and keep the dialog open with the error so a failed run can retry.
 - **New Project** — a local-first wizard over `projects create`: name and parent folder,
   installed Editor and architecture, a template chosen by render pipeline (built-in
   templates hidden by default), a review with the exact command, then a streamed create.

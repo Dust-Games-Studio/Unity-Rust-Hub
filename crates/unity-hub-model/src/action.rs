@@ -1,6 +1,6 @@
 use crate::{
     DiagnoseTopic, DocsScopeVm, ErrorActionVm, NewProjectField, Page, TemplateAuthoringMode,
-    TemplateField, TemplateKindFilter, ToolId,
+    TemplateField, TemplateKindFilter, ToolId, UpgradeCloudChoice,
 };
 
 /// Everything a screen is allowed to ask the application to do.
@@ -137,6 +137,8 @@ pub enum UiAction {
     OpenProject(String),
     OpenProjectUpgrade(String),
     UpgradeTargetChanged(String),
+    UpgradeCloudChoiceChanged(UpgradeCloudChoice),
+    UpgradeCloudProjectChanged(String),
     UpgradeConfirmed(bool),
     StartUpgrade,
     /// Installs the Unity agent skill to one client (the stable client id).

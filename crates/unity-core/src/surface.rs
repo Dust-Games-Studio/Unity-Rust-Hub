@@ -162,6 +162,7 @@ pub mod flag {
     pub const CLI: &str = "--cli";
     pub const HUB: &str = "--hub";
     pub const CLOUD: &str = "--cloud";
+    pub const CLOUD_PROJECT: &str = "--cloud-project";
     pub const PACKAGE: &str = "--package";
     pub const EDITOR_VERSION: &str = "--editor-version";
     pub const PROJECT_PATH: &str = "--project-path";
@@ -431,6 +432,7 @@ pub const FLAGS: &[&str] = &[
     flag::CLI,
     flag::HUB,
     flag::CLOUD,
+    flag::CLOUD_PROJECT,
     flag::PACKAGE,
     flag::EDITOR_VERSION,
     flag::PROJECT_PATH,

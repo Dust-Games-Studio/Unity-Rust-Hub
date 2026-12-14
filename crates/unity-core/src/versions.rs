@@ -19,6 +19,26 @@ fn cli_version() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$").expect("valid regex"))
 }
 
+/// A Unity Cloud project id or name as the CLI's `--cloud-project` takes it.
+///
+/// The value is passed as its own argv entry, so spaces and shell
+/// metacharacters are safe. A leading `-`, a newline, or any other control
+/// character could be read as a flag or split a line, so it is refused.
+pub fn validate_cloud_project(input: &str) -> Result<(), UnityError> {
+    let value = input.trim();
+    if value.is_empty() {
+        return Err(UnityError::invalid_input(
+            "Enter the Unity Cloud project's id or name.",
+        ));
+    }
+    if value.starts_with('-') || value.chars().any(char::is_control) {
+        return Err(UnityError::invalid_input(
+            "A Unity Cloud project id or name cannot start with `-` or contain control characters.",
+        ));
+    }
+    Ok(())
+}
+
 /// Accepts an exact Editor version, a stream such as `6000` / `6000.3`, or one
 /// of the CLI aliases (`latest`, `lts`, `default`).
 pub fn validate_editor_version(input: &str) -> Result<(), UnityError> {

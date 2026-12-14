@@ -332,7 +332,10 @@ fixture when a new state needs review.
   disabled/enabled run action.
 - Project upgrade: current version/path, target picker, no target installed
   warning, confirmation, disabled/enabled upgrade; a target with two installed
-  builds is explained, not silently resolved.
+  builds is explained, not silently resolved. A target at or above Unity 6.7
+  shows the CLI's required Cloud choice (No Cloud, New Cloud project, or
+  Existing Cloud project with an id/name input); the confirmation disables
+  Upgrade until an existing project is named.
 - Remove project: path, "files on disk are not deleted" warning, cancel/remove.
 - New project wizard: details, Editor/architecture (including no-Editor state),
   template (with built-ins hidden by default), review with command preview,
@@ -352,7 +355,13 @@ fixture when a new state needs review.
 - Project upgrade: current version/path with its architecture, target version
   picker (one entry per installed version, because the CLI upgrades by version),
   a note naming any target version with two installed builds, no target
-  installed warning, confirmation, disabled/enabled upgrade.
+  installed warning, confirmation, disabled/enabled upgrade. A target at or
+  above Unity 6.7 shows the required Cloud choice (No Cloud, New Cloud, or
+  Existing Cloud with an id/name input) and explains that linked projects get
+  build-profile diagnostics. While the upgrade job runs the dialog stays open,
+  Upgrade is disabled, and Close does not cancel the job; a failed or cancelled
+  run keeps the same target and choice with the error and its remediation, so
+  the user can retry without reopening the dialog.
 - Prune review: the report-only scan command, unused candidates (version,
   architecture, size when the CLI reports one, CLI reason, path), and the
   reclaimable total. A confirmation checkbox enumerates every build to delete
@@ -532,8 +541,9 @@ count is passed only as the `UNITY_INSTALL_RETRIES` child environment;
 
 Gallery fixtures: `Editors · advanced install options`,
 `Editors · resume offered`, `Editors · download-only finished`,
-`Overview · CLI update flow`, `Modal · CLI rollback`, and
-`Modal · CLI rollback BAD_ARGS`.
+`Overview · CLI update flow`, `Modal · project upgrade`,
+`Modal · project upgrade (two builds)`, `Modal · project upgrade (cloud choice)`,
+`Modal · CLI rollback`, and `Modal · CLI rollback BAD_ARGS`.
 
 ## Advisory contract
 

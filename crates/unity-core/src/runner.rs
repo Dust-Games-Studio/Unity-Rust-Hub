@@ -19,7 +19,7 @@ use crate::models::{
 };
 use crate::surface;
 use crate::versions::{
-    validate_architecture, validate_archive_path, validate_cli_version,
+    validate_architecture, validate_archive_path, validate_cli_version, validate_cloud_project,
     validate_create_architecture, validate_docs_package, validate_docs_topic,
     validate_download_directory, validate_editor_version, validate_module_id, validate_output_dir,
     validate_package_id, validate_project_name, validate_project_path, validate_release_stream,
@@ -74,6 +74,30 @@ pub fn scrub_appimage_env(command: &mut Command) {
 /// Reads are expected to finish quickly. A hung CLI process must not hold the
 /// single reader worker forever.
 pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The Unity Cloud link decision `projects upgrade` requires at or above 6.7.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UpgradeCloud {
+    /// Upgrade without linking the project to a new Unity Cloud project.
+    #[default]
+    NoCloud,
+    /// Create and link a new Unity Cloud project.
+    NewCloud,
+    /// Link an existing Unity Cloud project, named by id or name.
+    ExistingCloud,
+}
+
+/// The first Unity stream where an unlinked project must choose a Cloud link.
+pub const UPGRADE_CLOUD_CHOICE_MIN_VERSION: &str = "6000.7";
+
+/// Whether `version` reaches the CLI's Unity Cloud choice requirement.
+///
+/// Aliases and stream names have no ordering and are treated as below the
+/// threshold; the caller only uses this for exact installed versions.
+pub fn upgrade_needs_cloud_choice(version: &str) -> bool {
+    crate::toolchain::compare_versions(version, UPGRADE_CLOUD_CHOICE_MIN_VERSION)
+        != std::cmp::Ordering::Less
+}
 
 /// A fully-resolved command line. Arguments are always passed as separate
 /// values; `display()` is for showing the user what will run, never for
@@ -946,6 +970,8 @@ impl UnityCli {
         &self,
         path: &str,
         version: &str,
+        cloud: UpgradeCloud,
+        cloud_project: Option<&str>,
     ) -> Result<CommandSpec, UnityError> {
         validate_editor_version(version)?;
         let project = validate_project_path(path)?;
@@ -953,7 +979,7 @@ impl UnityCli {
         // No --wait: that would keep this job alive until the Editor exits.
         // The upgrade command itself reports when the version change is done,
         // which is the unit of work this screen owns.
-        let parts = svec(&[
+        let mut parts = svec(&[
             surface::command::PROJECTS,
             surface::subcommand::UPGRADE,
             &project,
@@ -961,6 +987,23 @@ impl UnityCli {
             version,
             surface::flag::YES,
         ]);
+        // Unity 6.7 and later refuse an unlinked project until one of these
+        // is chosen. Older targets ignore the flag, so it is only added when
+        // the CLI actually requires the decision.
+        if upgrade_needs_cloud_choice(version) {
+            match cloud {
+                UpgradeCloud::NoCloud => parts.push(surface::flag::NO_CLOUD.to_string()),
+                UpgradeCloud::NewCloud => parts.push(surface::flag::CLOUD.to_string()),
+                UpgradeCloud::ExistingCloud => {
+                    let cloud_project = cloud_project.ok_or_else(|| {
+                        UnityError::invalid_input("Enter the Unity Cloud project's id or name.")
+                    })?;
+                    validate_cloud_project(cloud_project)?;
+                    parts.push(surface::flag::CLOUD_PROJECT.to_string());
+                    parts.push(cloud_project.trim().to_string());
+                }
+            }
+        }
         self.spec(&parts, "ndjson")
     }
 
@@ -3362,6 +3405,98 @@ mod tests {
         assert!(!executed.envelope.success);
         assert!(executed.envelope.data.is_some());
         assert!(cli.execute(&spec).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_execution_attaches_the_attempted_command() {
+        let spec = CommandSpec::new(
+            "sh",
+            svec(&[
+                "-c",
+                r#"printf '%s' '{"success":false,"errors":[{"code":"INVALID_COMMAND_ARGS","message":"bad args"}]}'; exit 2"#,
+            ]),
+        );
+        let error = UnityCli::new()
+            .execute(&spec)
+            .expect_err("the failed envelope is an error");
+
+        assert_eq!(
+            error
+                .extra
+                .get(crate::errors::ATTEMPTED_COMMAND)
+                .and_then(Value::as_str),
+            Some(spec.display().as_str())
+        );
+        let remediation = crate::errors::remediation_for(&error, None).expect("show command");
+        assert_eq!(
+            remediation.command.as_deref(),
+            Some(spec.display().as_str())
+        );
+    }
+
+    #[test]
+    fn upgrade_project_spec_requires_a_cloud_choice_at_6_7() {
+        let cli = UnityCli::new();
+        let fake = std::env::temp_dir().join(format!(
+            "unity-rust-hub-upgrade-cloud-test-{}",
+            std::process::id()
+        ));
+        std::fs::write(&fake, b"#!/bin/sh\nexit 0\n").unwrap();
+        cli.set_override_path(Some(fake.clone()));
+
+        let project = std::env::temp_dir();
+        let project = project.to_string_lossy();
+
+        let below = cli
+            .upgrade_project_spec(&project, "6000.6.6f1", UpgradeCloud::NewCloud, None)
+            .unwrap();
+        assert!(!below.args.iter().any(|arg| arg == "--cloud"));
+        assert!(!below.args.iter().any(|arg| arg == "--no-cloud"));
+
+        let no_cloud = cli
+            .upgrade_project_spec(&project, "7000.0.0f1", UpgradeCloud::NoCloud, None)
+            .unwrap();
+        assert!(no_cloud.args.contains(&"--no-cloud".to_string()));
+
+        let new_cloud = cli
+            .upgrade_project_spec(&project, "7000.0.0f1", UpgradeCloud::NewCloud, None)
+            .unwrap();
+        assert!(new_cloud.args.contains(&"--cloud".to_string()));
+
+        let existing = cli
+            .upgrade_project_spec(
+                &project,
+                "7000.0.0f1",
+                UpgradeCloud::ExistingCloud,
+                Some("My Team Project"),
+            )
+            .unwrap();
+        assert!(existing
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--cloud-project", "My Team Project"]));
+
+        assert!(cli
+            .upgrade_project_spec(
+                &project,
+                "7000.0.0f1",
+                UpgradeCloud::ExistingCloud,
+                Some("--force")
+            )
+            .is_err());
+        assert!(cli
+            .upgrade_project_spec(&project, "7000.0.0f1", UpgradeCloud::ExistingCloud, None)
+            .is_err());
+
+        std::fs::remove_file(&fake).ok();
+    }
+
+    #[test]
+    fn cloud_choice_threshold_covers_unity_6_7_and_unity_7() {
+        assert!(!upgrade_needs_cloud_choice("6000.6.6f1"));
+        assert!(upgrade_needs_cloud_choice("6000.7.0f1"));
+        assert!(upgrade_needs_cloud_choice("7000.0.0f1"));
     }
 
     fn envelope(value: Value) -> ValueEnvelope {

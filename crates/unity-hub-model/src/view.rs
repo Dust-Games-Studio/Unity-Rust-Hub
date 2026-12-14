@@ -1247,6 +1247,27 @@ pub struct EditorModulesVm {
     pub command_preview: String,
 }
 
+/// The Unity Cloud link decision `projects upgrade` asks for at 6.7+.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UpgradeCloudChoice {
+    #[default]
+    NoCloud,
+    NewCloud,
+    ExistingCloud,
+}
+
+impl UpgradeCloudChoice {
+    pub const ALL: [Self; 3] = [Self::NoCloud, Self::NewCloud, Self::ExistingCloud];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NoCloud => "No Cloud",
+            Self::NewCloud => "New Cloud project",
+            Self::ExistingCloud => "Existing Cloud project",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct UpgradeProjectVm {
     pub project_title: String,
@@ -1262,6 +1283,18 @@ pub struct UpgradeProjectVm {
     pub selected_target: Option<String>,
     pub confirmed: bool,
     pub can_upgrade: bool,
+    /// True for an installed target at or above Unity 6.7, where the CLI
+    /// refuses an unlinked project until a Cloud choice is made.
+    pub cloud_choice_required: bool,
+    pub cloud_choice: UpgradeCloudChoice,
+    /// The existing Cloud project's id or name, when that choice is selected.
+    pub cloud_project: String,
+    /// A project-upgrade job is running; the dialog keeps the choice visible
+    /// but refuses to start a second one.
+    pub job_running: bool,
+    /// The last upgrade failure, kept in the dialog so the user can pick a
+    /// different Cloud choice and retry without reopening it.
+    pub error: Option<UiError>,
 }
 
 #[derive(Debug, Clone)]

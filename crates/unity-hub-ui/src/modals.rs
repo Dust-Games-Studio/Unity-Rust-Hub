@@ -13,8 +13,8 @@ use unity_hub_model::{
 use crate::components::command_block;
 use crate::components::{
     badge, button, caption, checkbox, detail_column, divided, divider, error_text, field_label,
-    hint, icon_button, loading, mono, mono_wrapping, notice, scroll, text_input, ButtonKind, COMPACT,
-    PICK_LIST_PADDING,
+    hint, icon_button, loading, mono, mono_wrapping, notice, scroll, text_input, ButtonKind,
+    COMPACT, PICK_LIST_PADDING,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -675,14 +675,45 @@ fn upgrade_modal(vm: &UpgradeProjectVm) -> Element<'_, UiAction> {
     .width(Fill)
     .style(theme::raised);
 
-    let body = column![
+    // Unity 6.7+ refuses an unlinked project until one of the three Cloud
+    // choices is made. The dialog already knows the target, so it can show
+    // the choice before the CLI has to reject the job.
+    let cloud: Element<'_, UiAction> = if vm.cloud_choice_required {
+        let choices = UpgradeCloudChoice::ALL
+            .into_iter()
+            .map(|choice| {
+                (
+                    choice.label().to_string(),
+                    vm.cloud_choice == choice,
+                    UiAction::UpgradeCloudChoiceChanged(choice),
+                )
+            })
+            .collect();
+        let mut section = column![
+            labelled("Unity Cloud", crate::components::segmented(choices)),
+            hint("Unity 6.7 and later turns on build-profile diagnostics for a project linked to Unity Cloud. Choose No Cloud to upgrade without linking."),
+        ]
+        .spacing(8);
+        if vm.cloud_choice == UpgradeCloudChoice::ExistingCloud {
+            section = section.push(
+                text_input("Cloud project id or name", vm.cloud_project.as_str())
+                    .on_input(UiAction::UpgradeCloudProjectChanged),
+            );
+        }
+        section.into()
+    } else {
+        space().height(0).into()
+    };
+
+    let mut body = column![
         strip,
         column![
             labelled("Target Editor version", picker),
             target_note,
+            cloud,
             mono(vm.project_path_short.as_str()),
         ]
-        .spacing(8),
+        .spacing(12),
         notice(
             Tone::Warning,
             icons::TRIANGLE_ALERT,
@@ -691,16 +722,33 @@ fn upgrade_modal(vm: &UpgradeProjectVm) -> Element<'_, UiAction> {
                 .line_height(1.55)
                 .style(theme::muted_text),
         ),
-        checkbox(
-            "I understand and want to upgrade this project now",
-            vm.confirmed,
-            UiAction::UpgradeConfirmed,
-        ),
-    ]
-    .spacing(20);
+    ];
 
+    if vm.job_running {
+        body = body.push(notice(
+            Tone::Info,
+            icons::INFO,
+            text("Upgrading… Closing this dialog does not stop the job; the job card has the log and Cancel.")
+                .size(font::BODY)
+                .line_height(1.55)
+                .style(theme::muted_text),
+        ));
+    }
+
+    if let Some(error) = &vm.error {
+        body = body.push(error_text(error));
+    }
+
+    body = body.push(checkbox(
+        "I understand and want to upgrade this project now",
+        vm.confirmed,
+        UiAction::UpgradeConfirmed,
+    ));
+    let body = body.spacing(20);
+
+    let close_label = if vm.job_running { "Close" } else { "Cancel" };
     let actions = row![
-        button("Cancel", ButtonKind::Ghost).on_press(UiAction::CloseModal),
+        button(close_label, ButtonKind::Ghost).on_press(UiAction::CloseModal),
         button("Upgrade project", ButtonKind::Primary)
             .on_press_maybe(vm.can_upgrade.then_some(UiAction::StartUpgrade)),
     ]

@@ -20,8 +20,8 @@ use unity_hub_model::{
     TemplateKindFilter, TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone,
     ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm,
     ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm,
-    ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError, UpdateVm, UpgradeProjectVm,
-    VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
+    ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError, UpdateVm, UpgradeCloudChoice,
+    UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
 };
 
 pub struct Fixture {
@@ -282,6 +282,10 @@ pub fn all() -> Vec<Fixture> {
         Fixture {
             name: "Modal · project upgrade (two builds)",
             view_model: upgrade_modal_two_builds(),
+        },
+        Fixture {
+            name: "Modal · project upgrade (cloud choice)",
+            view_model: upgrade_modal_cloud_choice(),
         },
         Fixture {
             name: "Modal · prune candidates",
@@ -2522,7 +2526,41 @@ fn upgrade_modal() -> ViewModel {
         selected_target: Some("6000.3.0f1".to_string()),
         confirmed: false,
         can_upgrade: false,
+        cloud_choice_required: false,
+        cloud_choice: UpgradeCloudChoice::NoCloud,
+        cloud_project: String::new(),
+        job_running: false,
+        error: None,
     }));
+    vm
+}
+
+fn upgrade_modal_cloud_choice() -> ViewModel {
+    let mut vm = upgrade_modal();
+    if let Some(ModalVm::UpgradeProject(upgrade)) = &mut vm.modal {
+        upgrade.target_options = vec!["7000.0.0f1".to_string()];
+        upgrade.selected_target = Some("7000.0.0f1".to_string());
+        upgrade.cloud_choice_required = true;
+        upgrade.cloud_choice = UpgradeCloudChoice::ExistingCloud;
+        upgrade.cloud_project = "My Team Project".to_string();
+        upgrade.confirmed = true;
+        upgrade.can_upgrade = true;
+        upgrade.error = Some(UiError {
+            code: "CLOUD_CHOICE_REQUIRED".to_string(),
+            message: "Cloud Choice Required, turns on diagnostics automatically and this project is not part of unity cloud.".to_string(),
+            detail: Some(
+                "Choose No Cloud, create a Cloud project, or link an existing one, then try again."
+                    .to_string(),
+            ),
+            action: Some(ErrorActionVm {
+                label: "Show the command".to_string(),
+                command: Some(
+                    "unity projects upgrade /games/orbital --to 7000.0.0f1 --yes".to_string(),
+                ),
+                kind: ErrorActionKind::ShowCommand,
+            }),
+        });
+    }
     vm
 }
 
@@ -3216,6 +3254,24 @@ mod tests {
             .find(|fixture| fixture.name == name)
             .map(|fixture| fixture.view_model)
             .unwrap_or_else(|| panic!("missing fixture: {name}"))
+    }
+
+    #[test]
+    fn upgrade_cloud_choice_fixture_keeps_the_choice_and_the_input() {
+        let vm = fixture("Modal · project upgrade (cloud choice)");
+        let Some(ModalVm::UpgradeProject(upgrade)) = vm.modal else {
+            panic!("the fixture needs the upgrade modal")
+        };
+
+        assert!(upgrade.cloud_choice_required);
+        assert_eq!(upgrade.cloud_choice, UpgradeCloudChoice::ExistingCloud);
+        assert_eq!(upgrade.cloud_project, "My Team Project");
+        assert!(upgrade.can_upgrade);
+        let error = upgrade.error.as_ref().expect("the failed attempt");
+        assert_eq!(error.code, "CLOUD_CHOICE_REQUIRED");
+        let action = error.action.as_ref().expect("the command action");
+        assert_eq!(action.kind, ErrorActionKind::ShowCommand);
+        assert!(action.command.is_some());
     }
 
     #[test]
