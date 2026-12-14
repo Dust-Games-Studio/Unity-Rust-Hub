@@ -11107,7 +11107,7 @@ mod tests {
     }
 
     #[test]
-    fn view_model_exposes_notifications_unread_rail_and_toast() {
+    fn view_model_exposes_notifications_unread_rail_without_a_duplicate_toast() {
         let (mut app, _) = App::boot();
         app.notifications.clear();
         app.notifications
@@ -11124,9 +11124,10 @@ mod tests {
         assert_eq!(vm.shell.notifications[0].label, "Warning");
         assert_eq!(vm.shell.unread, 0);
         assert!(vm.shell.rail_open);
-        let toast = vm.shell.toast.as_ref().expect("newest entry is toasted");
-        assert_eq!(toast.message, "Two.");
-        assert_eq!(toast.tone, Tone::Warning);
+        assert!(
+            vm.shell.toast.is_none(),
+            "the open rail owns the message; the page must not repeat it"
+        );
     }
 
     #[test]

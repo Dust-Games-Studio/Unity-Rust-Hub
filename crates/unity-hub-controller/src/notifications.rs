@@ -148,11 +148,23 @@ impl NotificationStore {
 
     /// Opening the rail marks every entry read. Entries that arrive afterwards
     /// stay unread until the rail is opened again.
+    ///
+    /// Opening the rail also clears a toast that duplicates a stored entry:
+    /// the rail is already showing that message, so the page does not repeat
+    /// it. A standalone notice lives outside this store and is left alone.
     pub fn set_rail_open(&mut self, open: bool) {
         self.rail_open = open;
         if open {
             for entry in &mut self.entries {
                 entry.read = true;
+            }
+
+            let duplicates_entry = self
+                .toast
+                .as_ref()
+                .is_some_and(|toast| self.entries.iter().any(|entry| entry.id == toast.id));
+            if duplicates_entry {
+                self.toast = None;
             }
         }
     }
@@ -215,8 +227,9 @@ impl NotificationStore {
             .collect()
     }
 
-    /// Mints the id, replaces the toast and inserts the entry as unread.
-    /// Deduplication is the caller's job: only advisories consult `seen`.
+    /// Mints the id and inserts the entry as unread, toasting it only while
+    /// the rail is closed. Deduplication is the caller's job: only advisories
+    /// consult `seen`.
     fn admit(
         &mut self,
         level: NotificationLevel,
@@ -227,12 +240,15 @@ impl NotificationStore {
     ) {
         self.next_id = self.next_id.saturating_add(1);
         let id = self.next_id;
-        // A new entry replaces the toast instead of queueing behind it.
-        self.toast = Some(Toast {
-            id,
-            level,
-            message: message.clone(),
-        });
+        // The rail is the notification surface while it is open; a toast on
+        // top of it would repeat the same message on the page.
+        if !self.rail_open {
+            self.toast = Some(Toast {
+                id,
+                level,
+                message: message.clone(),
+            });
+        }
         self.entries.insert(
             0,
             Notification {
@@ -469,6 +485,32 @@ mod tests {
         assert_eq!(toast.message, "Second.");
         assert_eq!(toast.level, NotificationLevel::Warning);
         assert_eq!(toast.id, store.snapshot()[0].id);
+    }
+
+    #[test]
+    fn an_open_rail_does_not_also_toast() {
+        let mut store = NotificationStore::new();
+        store.set_rail_open(true);
+
+        store.push_event(NotificationLevel::Info, "Job", "Started.");
+
+        assert!(
+            store.toast().is_none(),
+            "the open rail is already showing the entry"
+        );
+        assert_eq!(store.snapshot().len(), 1);
+    }
+
+    #[test]
+    fn opening_the_rail_clears_an_entry_toast() {
+        let mut store = NotificationStore::new();
+        store.push_event(NotificationLevel::Info, "Job", "Started.");
+        assert!(store.toast().is_some());
+
+        store.set_rail_open(true);
+
+        assert!(store.toast().is_none(), "the rail now owns the message");
+        assert_eq!(store.unread(), 0);
     }
 
     #[test]
