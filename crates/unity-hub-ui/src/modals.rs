@@ -668,7 +668,7 @@ fn upgrade_modal(vm: &UpgradeProjectVm) -> Element<'_, UiAction> {
                 .line_height(1.55)
                 .style(theme::muted_text),
         ),
-        None => space().height(0).into(),
+        None => space().height(0).boxed(),
     };
 
     let strip = container(
@@ -718,12 +718,13 @@ fn upgrade_modal(vm: &UpgradeProjectVm) -> Element<'_, UiAction> {
         if vm.cloud_choice == UpgradeCloudChoice::ExistingCloud {
             section = section.push(
                 text_input("Cloud project id or name", vm.cloud_project.as_str())
-                    .on_input(UiAction::UpgradeCloudProjectChanged),
+                    .on_input(UiAction::UpgradeCloudProjectChanged)
+                    .boxed(),
             );
         }
-        section.into()
+        section.boxed()
     } else {
-        space().height(0).into()
+        space().height(0).boxed()
     };
 
     let mut body = column![
@@ -760,11 +761,14 @@ fn upgrade_modal(vm: &UpgradeProjectVm) -> Element<'_, UiAction> {
         body = body.push(error_text(error));
     }
 
-    body = body.push(checkbox(
-        "I understand and want to upgrade this project now",
-        vm.confirmed,
-        UiAction::UpgradeConfirmed,
-    ));
+    body = body.push(
+        checkbox(
+            "I understand and want to upgrade this project now",
+            vm.confirmed,
+            UiAction::UpgradeConfirmed,
+        )
+        .boxed(),
+    );
     let body = body.spacing(20);
 
     let close_label = if vm.upgrade_job_running {
@@ -782,8 +786,8 @@ fn upgrade_modal(vm: &UpgradeProjectVm) -> Element<'_, UiAction> {
     dialog(
         "Change Editor version",
         vm.project_title.as_str(),
-        body.into(),
-        actions.into(),
+        body.boxed(),
+        actions.boxed(),
     )
 }
 
@@ -1122,7 +1126,11 @@ fn steps(active: NewProjectStep) -> Element<'static, UiAction> {
     .enumerate()
     {
         if index > 0 {
-            row = row.push(icon(icons::CHEVRON_RIGHT, font::ICON_SMALL).style(theme::faint_text));
+            row = row.push(
+                icon(icons::CHEVRON_RIGHT, font::ICON_SMALL)
+                    .style(theme::faint_text)
+                    .boxed(),
+            );
         }
         let selected = step.index() <= active.index();
         let label: Element<'static, UiAction> = text(format!("{}. {}", index + 1, step.label()))
@@ -1132,10 +1140,10 @@ fn steps(active: NewProjectStep) -> Element<'static, UiAction> {
             } else {
                 theme::faint_text
             })
-            .into();
+            .boxed();
         row = row.push(label);
     }
-    row.into()
+    row.boxed()
 }
 
 fn new_project_modal(vm: &NewProjectVm) -> Element<'_, UiAction> {
@@ -1185,7 +1193,7 @@ fn new_project_modal(vm: &NewProjectVm) -> Element<'_, UiAction> {
         vm.step,
         vm.step.label().to_string(),
         body,
-        actions.into(),
+        actions.boxed(),
     )
 }
 
@@ -1205,7 +1213,7 @@ fn wide_dialog<'a>(
     body: Element<'a, UiAction>,
     actions: Element<'a, UiAction>,
 ) -> Element<'a, UiAction> {
-    dialog_frame(title, subtitle, space().height(0).into(), body, actions)
+    dialog_frame(title, subtitle, space().height(0).boxed(), body, actions)
 }
 
 fn dialog_frame<'a>(
@@ -1240,7 +1248,7 @@ fn dialog_frame<'a>(
             header,
             progress,
             container(scroll(body))
-                .max_height(440)
+                .height(Length::Fit.max(440.0))
                 .width(Fill)
                 .padding([0.0, 2.0]),
             divider(),
@@ -1251,7 +1259,7 @@ fn dialog_frame<'a>(
     .width(WIZARD_WIDTH)
     .padding(28)
     .style(theme::modal)
-    .into()
+    .boxed()
 }
 
 fn details_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
@@ -1276,15 +1284,15 @@ fn details_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
                     unity_hub_model::NewProjectField::Name,
                     value
                 ))
-                .into(),
+                .boxed(),
         ),
-        labelled("Parent folder", parent_row.into()),
+        labelled("Parent folder", parent_row.boxed()),
         hint("The project is created in a new folder inside the parent folder."),
         issues(vm),
         preflight(vm),
     ]
     .spacing(20)
-    .into()
+    .boxed()
 }
 
 fn editor_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
@@ -1303,7 +1311,8 @@ fn editor_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
                 button("Open Editors", ButtonKind::Secondary)
                     .on_press(UiAction::Navigate(Page::Editors)),
             ]
-            .spacing(10),
+            .spacing(10)
+            .boxed(),
         )
     } else {
         styled_pick_list(
@@ -1345,7 +1354,7 @@ fn editor_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
         preflight(vm),
     ]
     .spacing(20)
-    .into()
+    .boxed()
 }
 
 fn template_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
@@ -1366,11 +1375,12 @@ fn template_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
                         .map(|template| template_choice(template, vm))
                         .collect::<Vec<Element<'_, UiAction>>>(),
                 )
-                .spacing(6),
+                .spacing(6)
+                .boxed(),
             ))
-            .max_height(260)
+            .height(Length::Fit.max(260.0))
             .width(Fill)
-            .into()
+            .boxed()
         }
     } else {
         loading("Reading templates for this Editor…")
@@ -1398,7 +1408,7 @@ fn template_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
                 .style(theme::muted_text),
         ]
         .spacing(6)
-        .into(),
+        .boxed(),
         None => hint("Select a template to see its render pipeline and description."),
     };
 
@@ -1413,7 +1423,7 @@ fn template_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
         issues(vm),
     ]
     .spacing(18)
-    .into()
+    .boxed()
 }
 
 fn template_choice<'a>(template: &'a TemplateRowVm, vm: &'a NewProjectVm) -> Element<'a, UiAction> {
@@ -1457,7 +1467,7 @@ fn template_choice<'a>(template: &'a TemplateRowVm, vm: &'a NewProjectVm) -> Ele
     .padding(0)
     .style(theme::button_ghost)
     .on_press(UiAction::NewProjectTemplateChanged(name))
-    .into()
+    .boxed()
 }
 
 fn review_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
@@ -1491,7 +1501,7 @@ fn review_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
         issues(vm),
     ]
     .spacing(16)
-    .into()
+    .boxed()
 }
 
 fn result_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
@@ -1525,29 +1535,33 @@ fn result_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
                         .padding(crate::components::COMPACT),
                 ]
                 .spacing(8)
-                .align_y(Center),
+                .align_y(Center)
+                .boxed(),
             );
         }
         if !result.failed_steps.is_empty() {
             body = body.push(caption("Failed setup steps"));
-            body = body.push(divided(
-                result
-                    .failed_steps
-                    .iter()
-                    .map(|step| {
-                        text(step.as_str())
-                            .size(font::BODY)
-                            .style(theme::danger_text)
-                            .into()
-                    })
-                    .collect(),
-            ));
+            body = body.push(
+                divided(
+                    result
+                        .failed_steps
+                        .iter()
+                        .map(|step| {
+                            text(step.as_str())
+                                .size(font::BODY)
+                                .style(theme::danger_text)
+                                .into()
+                        })
+                        .collect(),
+                )
+                .boxed(),
+            );
         }
     } else if vm.job.is_none() {
         body = body.push(hint("Waiting for the CLI result…"));
     }
 
-    body.push(issues(vm)).into()
+    body.push(issues(vm)).boxed()
 }
 
 fn summary_row<'a>(label: &'a str, value: &'a str) -> Element<'a, UiAction> {
@@ -1563,7 +1577,8 @@ fn summary_row<'a>(label: &'a str, value: &'a str) -> Element<'a, UiAction> {
                 .width(Fill),
         ]
         .spacing(12)
-        .align_y(Center),
+        .align_y(Center)
+        .boxed(),
     )
 }
 
@@ -1596,7 +1611,7 @@ fn preflight(vm: &NewProjectVm) -> Element<'_, UiAction> {
 
 fn issues(vm: &NewProjectVm) -> Element<'_, UiAction> {
     if vm.issues.is_empty() {
-        return space().height(0).into();
+        return space().height(0).boxed();
     }
     notice(
         Tone::Danger,
@@ -1612,7 +1627,8 @@ fn issues(vm: &NewProjectVm) -> Element<'_, UiAction> {
                 })
                 .collect::<Vec<Element<'_, UiAction>>>(),
         )
-        .spacing(4),
+        .spacing(4)
+        .boxed(),
     )
 }
 
@@ -1627,12 +1643,12 @@ fn job_block(job: &JobVm) -> Element<'_, UiAction> {
         Some(message) => text(message.as_str())
             .size(font::SMALL)
             .style(theme::muted_text)
-            .into(),
-        None => space().height(0).into(),
+            .boxed(),
+        None => space().height(0).boxed(),
     };
     let error: Element<'_, UiAction> = match &job.error {
         Some(error) => error_text(error),
-        None => space().height(0).into(),
+        None => space().height(0).boxed(),
     };
     container(
         column![
@@ -1657,7 +1673,7 @@ fn job_block(job: &JobVm) -> Element<'_, UiAction> {
     .padding([14.0, 16.0])
     .width(Fill)
     .style(theme::raised)
-    .into()
+    .boxed()
 }
 
 fn phase_label(phase: JobPhase) -> &'static str {
@@ -1696,13 +1712,13 @@ fn template_authoring_modal(vm: &TemplateAuthoringVm) -> Element<'_, UiAction> {
             "Package id",
             text_input("com.myorg.template.game", vm.form.name.as_str())
                 .on_input(|value| UiAction::TemplateFieldChanged(TemplateField::Name, value))
-                .into(),
+                .boxed(),
         ),
         labelled(
             "Display name",
             text_input("My template", vm.form.display_name.as_str())
                 .on_input(|value| UiAction::TemplateFieldChanged(TemplateField::DisplayName, value))
-                .into(),
+                .boxed(),
         ),
         labelled(
             "Description (optional)",
@@ -1711,13 +1727,13 @@ fn template_authoring_modal(vm: &TemplateAuthoringVm) -> Element<'_, UiAction> {
                 vm.form.description.as_str()
             )
             .on_input(|value| UiAction::TemplateFieldChanged(TemplateField::Description, value))
-            .into(),
+            .boxed(),
         ),
         labelled(
             "Version (optional)",
             text_input("1.0.0", vm.form.version.as_str())
                 .on_input(|value| UiAction::TemplateFieldChanged(TemplateField::Version, value))
-                .into(),
+                .boxed(),
         ),
         labelled(
             if pack {
@@ -1734,7 +1750,7 @@ fn template_authoring_modal(vm: &TemplateAuthoringVm) -> Element<'_, UiAction> {
                 vm.form.output.as_str(),
             )
             .on_input(|value| UiAction::TemplateFieldChanged(TemplateField::Output, value))
-            .into(),
+            .boxed(),
         ),
     ]
     .spacing(16);
@@ -1748,7 +1764,7 @@ fn template_authoring_modal(vm: &TemplateAuthoringVm) -> Element<'_, UiAction> {
                 vm.overwrite,
                 UiAction::TemplateOverwriteToggled,
             )
-            .into()
+            .boxed()
         } else {
             hint("The template is registered in the user template store.")
         },
@@ -1770,7 +1786,8 @@ fn template_authoring_modal(vm: &TemplateAuthoringVm) -> Element<'_, UiAction> {
                     .map(|issue| text(issue.as_str()).size(font::BODY).into())
                     .collect::<Vec<Element<'_, UiAction>>>(),
             )
-            .spacing(4),
+            .spacing(4)
+            .boxed(),
         ));
     }
 
@@ -1794,7 +1811,8 @@ fn template_authoring_modal(vm: &TemplateAuthoringVm) -> Element<'_, UiAction> {
                     .padding(crate::components::COMPACT),
             ]
             .spacing(8)
-            .align_y(Center),
+            .align_y(Center)
+            .boxed(),
         ));
     }
 
@@ -1816,8 +1834,8 @@ fn template_authoring_modal(vm: &TemplateAuthoringVm) -> Element<'_, UiAction> {
         } else {
             "registered template".to_string()
         },
-        body.into(),
-        actions.into(),
+        body.boxed(),
+        actions.boxed(),
     )
 }
 
