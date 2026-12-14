@@ -1,3 +1,4 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, pick_list, row};
 use iced::{Center, Element, Fill, Length};
 
@@ -30,8 +31,8 @@ pub fn view(vm: &SettingsVm) -> Element<'_, UiAction> {
         ]
         .spacing(28),
     )
-    .max_width(MAX_WIDTH)
-    .into()
+    .width(Length::Fit.max(MAX_WIDTH))
+    .boxed()
 }
 
 fn value<'a>(label: &'a str) -> Element<'a, UiAction> {
@@ -50,17 +51,24 @@ fn cli_group(vm: &SettingsVm) -> Element<'_, UiAction> {
             ]
             .spacing(2),
             row![
-                text_input("/home/you/.local/bin/unity", &vm.cli_path_input)
-                    .on_input(UiAction::CliPathChanged)
-                    .icon(icons::input_icon(icons::TERMINAL, font::ICON_SMALL))
-                    .width(Fill),
+                row![
+                    icons::icon(icons::TERMINAL, font::ICON_SMALL)
+                        .style(theme::faint_text),
+                    text_input("/home/you/.local/bin/unity", &vm.cli_path_input)
+                        .on_input(UiAction::CliPathChanged)
+                        .width(Fill),
+                ]
+                .spacing(8)
+                .align_y(Center)
+                .width(Fill),
                 button("Save path", ButtonKind::Primary).on_press(UiAction::SaveCliPath),
                 button("Clear", ButtonKind::Ghost).on_press(UiAction::ClearCliPath),
             ]
             .spacing(8)
             .align_y(Center),
         ]
-        .spacing(spacing::SMALL + 2.0),
+        .spacing(spacing::SMALL + 2.0)
+        .boxed(),
     );
 
     group(
@@ -75,7 +83,7 @@ fn cli_group(vm: &SettingsVm) -> Element<'_, UiAction> {
                 ]
                 .spacing(10)
                 .align_y(Center)
-                .into(),
+                .boxed(),
             ),
             override_row,
             setting_row(
@@ -84,7 +92,7 @@ fn cli_group(vm: &SettingsVm) -> Element<'_, UiAction> {
                 button("Re-check", ButtonKind::Secondary)
                     .on_press(UiAction::Refresh)
                     .padding(crate::components::COMPACT)
-                    .into(),
+                    .boxed(),
             ),
         ],
     )
@@ -127,10 +135,11 @@ fn appearance_group(vm: &SettingsVm) -> Element<'_, UiAction> {
 
 fn font_picker(vm: &SettingsVm) -> Element<'_, UiAction> {
     pick_list(
-        vm.font_options.clone(),
-        Some(vm.font_family.clone()),
-        UiAction::FontFamilyChanged,
+        Some(&vm.font_family),
+        vm.font_options.as_ref(),
+        |family: &String| family.clone(),
     )
+    .on_select(UiAction::FontFamilyChanged)
     .text_size(ui::font_size(font::BODY))
     .font(fonts::regular())
     .padding(PICK_LIST_PADDING)
@@ -138,7 +147,7 @@ fn font_picker(vm: &SettingsVm) -> Element<'_, UiAction> {
     .style(theme::pick_list)
     .menu_style(theme::menu)
     .width(Length::Fixed(ui::scaled_pixels(240.0)))
-    .into()
+    .boxed()
 }
 
 fn app_data_group(vm: &SettingsVm) -> Element<'_, UiAction> {

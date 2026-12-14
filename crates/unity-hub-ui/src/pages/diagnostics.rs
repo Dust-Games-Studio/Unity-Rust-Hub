@@ -1,3 +1,4 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, row};
 use iced::{Center, Element, Fill};
 
@@ -27,7 +28,7 @@ pub fn view(vm: &DiagnosticsVm) -> Element<'_, UiAction> {
     let actions = row![refresh_button(), copy]
         .spacing(8)
         .align_y(Center)
-        .into();
+        .boxed();
 
     column![
         page_header(
@@ -43,7 +44,7 @@ pub fn view(vm: &DiagnosticsVm) -> Element<'_, UiAction> {
         report_section(&vm.update_report, DiagnoseTopic::Update),
     ]
     .spacing(spacing::SECTION)
-    .into()
+    .boxed()
 }
 
 fn doctor_section(state: &LoadState<DoctorVm>) -> Element<'_, UiAction> {
@@ -55,12 +56,17 @@ fn doctor_section(state: &LoadState<DoctorVm>) -> Element<'_, UiAction> {
     let mut header = row![summary].spacing(8).align_y(Center);
     match state {
         LoadState::Idle => {
-            header = header
-                .push(button("Run doctor", ButtonKind::Secondary).on_press(UiAction::LoadDoctor));
+            header = header.push(
+                button("Run doctor", ButtonKind::Secondary)
+                    .on_press(UiAction::LoadDoctor)
+                    .boxed(),
+            );
         }
         LoadState::Ready(_) => {
             header = header.push(
-                button("Refresh doctor", ButtonKind::Secondary).on_press(UiAction::LoadDoctor),
+                button("Refresh doctor", ButtonKind::Secondary)
+                    .on_press(UiAction::LoadDoctor)
+                    .boxed(),
             );
         }
         _ => {}
@@ -81,7 +87,7 @@ fn doctor_section(state: &LoadState<DoctorVm>) -> Element<'_, UiAction> {
         )
     };
 
-    card_with("CLI checks", header.into(), body)
+    card_with("CLI checks", header.boxed(), body)
 }
 
 fn environment_section(state: &LoadState<EnvironmentVm>) -> Element<'_, UiAction> {
@@ -114,7 +120,7 @@ fn report_section(
         row![badge(topic.label(), Tone::Neutral), copy]
             .spacing(8)
             .align_y(Center)
-            .into(),
+            .boxed(),
         section_body(
             state,
             report_loading_label(topic),
@@ -139,7 +145,7 @@ fn section_body<'a, T>(
         LoadState::Loading { previous } => match previous {
             Some(data) => column![loading(loading_label), render(data)]
                 .spacing(spacing::SMALL + 2.0)
-                .into(),
+                .boxed(),
             None => loading(loading_label),
         },
         LoadState::Ready(data) => render(data),
@@ -148,7 +154,7 @@ fn section_body<'a, T>(
             if let Some(data) = previous {
                 body = body.push(render(data));
             }
-            body.into()
+            body.boxed()
         }
     }
 }
@@ -179,7 +185,7 @@ fn check_summary(doctor: &DoctorVm) -> Element<'static, UiAction> {
     if doctor.checks.is_empty() {
         summary = summary.push(hint("No checks reported"));
     }
-    summary.into()
+    summary.boxed()
 }
 
 fn doctor_body(doctor: &DoctorVm) -> Element<'_, UiAction> {
@@ -217,7 +223,8 @@ fn doctor_body(doctor: &DoctorVm) -> Element<'_, UiAction> {
             container(account)
                 .padding([12.0, 14.0])
                 .width(Fill)
-                .style(theme::inset),
+                .style(theme::inset)
+                .boxed(),
         );
     }
 
@@ -229,7 +236,7 @@ fn doctor_body(doctor: &DoctorVm) -> Element<'_, UiAction> {
             .iter()
             .map(check_row)
             .collect::<Vec<Element<'_, UiAction>>>();
-        body = body.push(crate::components::divided(rows));
+        body = body.push(crate::components::divided(rows).boxed());
     }
 
     body = body.push(
@@ -249,10 +256,11 @@ fn doctor_body(doctor: &DoctorVm) -> Element<'_, UiAction> {
             .width(Fill)
             .style(theme::inset),
         ]
-        .spacing(8),
+        .spacing(8)
+        .boxed(),
     );
 
-    body.into()
+    body.boxed()
 }
 
 fn check_row(check: &DoctorCheckVm) -> Element<'_, UiAction> {
@@ -279,7 +287,7 @@ fn check_row(check: &DoctorCheckVm) -> Element<'_, UiAction> {
     ]
     .spacing(10)
     .align_y(iced::Alignment::Start)
-    .into()
+    .boxed()
 }
 
 fn status_visual(status: CheckStatus) -> (Tone, char, &'static str) {
@@ -325,7 +333,7 @@ fn environment_body(environment: &EnvironmentVm) -> Element<'_, UiAction> {
             .style(theme::inset),
     ]
     .spacing(spacing::SMALL + 2.0)
-    .into()
+    .boxed()
 }
 
 fn proxy_body(proxy: &ProxyVm) -> Element<'_, UiAction> {
@@ -346,7 +354,7 @@ fn proxy_body(proxy: &ProxyVm) -> Element<'_, UiAction> {
         detail_mono("No proxy", no_proxy),
     ]
     .spacing(12)
-    .into()
+    .boxed()
 }
 
 fn report_body(report: &DiagnoseReportVm) -> Element<'_, UiAction> {
@@ -367,7 +375,7 @@ fn report_body(report: &DiagnoseReportVm) -> Element<'_, UiAction> {
     .padding([12.0, 14.0])
     .width(Fill)
     .style(theme::inset)
-    .into()
+    .boxed()
 }
 
 fn report_title(topic: DiagnoseTopic) -> &'static str {
