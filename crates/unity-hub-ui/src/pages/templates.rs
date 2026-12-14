@@ -1,5 +1,6 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, pick_list, row, space};
-use iced::{Center, Element, Fill, FillPortion};
+use iced::{Center, Element, Fill, FillPortion, Length};
 
 use unity_hub_model::{
     TemplateAuthoringMode, TemplateDetailVm, TemplateKindFilter, TemplateRowVm, TemplatesVm, Tone,
@@ -31,7 +32,7 @@ pub fn view(vm: &TemplatesVm) -> Element<'_, UiAction> {
         page_header(
             "Templates",
             "Browse the templates for an installed Editor, then create or pack your own.",
-            Some(actions.into()),
+            Some(actions.boxed()),
         ),
         toolbar(vm),
         row![
@@ -42,7 +43,7 @@ pub fn view(vm: &TemplatesVm) -> Element<'_, UiAction> {
         .align_y(iced::Alignment::Start),
     ]
     .spacing(spacing::SECTION)
-    .into()
+    .boxed()
 }
 
 fn toolbar(vm: &TemplatesVm) -> Element<'_, UiAction> {
@@ -51,13 +52,12 @@ fn toolbar(vm: &TemplatesVm) -> Element<'_, UiAction> {
         text("No installed Editor")
             .size(font::BODY)
             .style(theme::faint_text)
-            .into()
+            .boxed()
     } else {
-        pick_list(
-            editors,
-            vm.selected_editor.clone(),
-            UiAction::TemplatesEditorChanged,
-        )
+        pick_list(vm.selected_editor.as_ref(), editors, |editor: &String| {
+            editor.clone()
+        })
+        .on_select(UiAction::TemplatesEditorChanged)
         .text_size(ui::font_size(font::BODY))
         .font(fonts::regular())
         .padding(PICK_LIST_PADDING)
@@ -65,7 +65,7 @@ fn toolbar(vm: &TemplatesVm) -> Element<'_, UiAction> {
         .style(theme::pick_list)
         .menu_style(theme::menu)
         .width(220)
-        .into()
+        .boxed()
     };
 
     let filters = crate::components::segmented(
@@ -94,7 +94,7 @@ fn toolbar(vm: &TemplatesVm) -> Element<'_, UiAction> {
     ]
     .spacing(12)
     .align_y(Center)
-    .into()
+    .boxed()
 }
 
 fn list_card(vm: &TemplatesVm) -> Element<'_, UiAction> {
@@ -113,7 +113,7 @@ fn list_card(vm: &TemplatesVm) -> Element<'_, UiAction> {
             button("Retry", ButtonKind::Secondary).on_press(UiAction::Refresh),
         ]
         .spacing(12)
-        .into()
+        .boxed()
     } else if let Some(templates) = vm.list.data() {
         if templates.is_empty() {
             empty(
@@ -127,19 +127,19 @@ fn list_card(vm: &TemplatesVm) -> Element<'_, UiAction> {
                     .map(template_row)
                     .collect::<Vec<Element<'_, UiAction>>>(),
             )
-            .into()
+            .boxed()
         }
     } else if vm.list.is_loading() {
         loading("Reading templates…")
     } else {
-        space().height(0).into()
+        space().height(0).boxed()
     };
 
     container(body)
         .padding([0.0, spacing::CARD])
         .width(Fill)
         .style(theme::card)
-        .into()
+        .boxed()
 }
 
 fn template_row(template: &TemplateRowVm) -> Element<'_, UiAction> {
@@ -162,7 +162,8 @@ fn template_row(template: &TemplateRowVm) -> Element<'_, UiAction> {
         meta = meta.push(
             text(format!("v{}", template.version))
                 .size(font::SMALL)
-                .style(theme::faint_text),
+                .style(theme::faint_text)
+                .boxed(),
         );
     }
 
@@ -177,12 +178,12 @@ fn template_row(template: &TemplateRowVm) -> Element<'_, UiAction> {
     .spacing(12)
     .align_y(Center);
 
-    iced::widget::button(list_row(content))
+    iced::widget::button(list_row(content.boxed()))
         .width(Fill)
         .padding(0)
         .style(theme::button_ghost)
         .on_press(UiAction::OpenTemplateDetail(template.name.clone()))
-        .into()
+        .boxed()
 }
 
 fn detail_card(vm: &TemplatesVm) -> Element<'_, UiAction> {
@@ -200,7 +201,7 @@ fn detail_card(vm: &TemplatesVm) -> Element<'_, UiAction> {
         .padding([0.0, spacing::CARD])
         .width(Fill)
         .style(theme::card)
-        .into()
+        .boxed()
 }
 
 fn detail_body(detail: &TemplateDetailVm) -> Element<'_, UiAction> {
@@ -234,7 +235,8 @@ fn detail_body(detail: &TemplateDetailVm) -> Element<'_, UiAction> {
             text(detail.description.as_str())
                 .size(font::BODY)
                 .line_height(1.55)
-                .style(theme::muted_text),
+                .style(theme::muted_text)
+                .boxed(),
         );
     }
 
@@ -243,7 +245,8 @@ fn detail_body(detail: &TemplateDetailVm) -> Element<'_, UiAction> {
             fact("Version", detail.version.as_str()),
             fact("Kind", detail.kind.as_str()),
         ]
-        .spacing(20),
+        .spacing(20)
+        .boxed(),
     );
 
     body = body.push(
@@ -254,7 +257,8 @@ fn detail_body(detail: &TemplateDetailVm) -> Element<'_, UiAction> {
             ),
             fact("Status", detail.status.as_str()),
         ]
-        .spacing(20),
+        .spacing(20)
+        .boxed(),
     );
 
     if !detail.previous_versions.is_empty() {
@@ -263,7 +267,8 @@ fn detail_body(detail: &TemplateDetailVm) -> Element<'_, UiAction> {
             text(detail.previous_versions.join(" · "))
                 .size(font::MONO)
                 .font(fonts::mono())
-                .style(theme::muted_text),
+                .style(theme::muted_text)
+                .boxed(),
         );
     }
 
@@ -280,20 +285,22 @@ fn detail_body(detail: &TemplateDetailVm) -> Element<'_, UiAction> {
                                 .size(font::MONO)
                                 .font(fonts::mono())
                                 .style(theme::muted_text)
-                                .into()
+                                .boxed()
                         })
                         .collect::<Vec<Element<'_, UiAction>>>(),
                 )
-                .spacing(4),
+                .spacing(4)
+                .boxed(),
             ))
-            .max_height(180)
+            .height(Length::Fit.max(180.0))
             .padding([10.0, 12.0])
             .width(Fill)
-            .style(theme::inset),
+            .style(theme::inset)
+            .boxed(),
         );
     }
 
-    body.into()
+    body.boxed()
 }
 
 fn fact<'a>(label: &'a str, value: &'a str) -> Element<'a, UiAction> {
@@ -303,5 +310,5 @@ fn fact<'a>(label: &'a str, value: &'a str) -> Element<'a, UiAction> {
     ]
     .spacing(3)
     .width(Fill)
-    .into()
+    .boxed()
 }

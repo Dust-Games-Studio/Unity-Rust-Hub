@@ -1,3 +1,4 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, row, space};
 use iced::{Center, Element, Fill};
 
@@ -28,7 +29,7 @@ pub fn view(vm: &ToolchainVm) -> Element<'_, UiAction> {
         cards(vm),
     ]
     .spacing(spacing::SECTION)
-    .into()
+    .boxed()
 }
 
 fn summary(vm: &ToolchainVm) -> Element<'_, UiAction> {
@@ -56,7 +57,7 @@ fn cards(vm: &ToolchainVm) -> Element<'_, UiAction> {
     for tool in &vm.tools {
         cards = cards.push(tool_card(tool, vm.job_running));
     }
-    cards.into()
+    cards.boxed()
 }
 
 fn tool_card<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, UiAction> {
@@ -82,7 +83,7 @@ fn tool_card<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, UiActio
         body = body.push(auth_section(tool));
     }
 
-    card_with(tool.name.as_str(), trailing(tool), body.into())
+    card_with(tool.name.as_str(), trailing(tool), body.boxed())
 }
 
 /// The card header badges: the tool's version and its installed state.
@@ -126,7 +127,7 @@ fn trailing(tool: &ToolCardVm) -> Element<'static, UiAction> {
         ),
     };
 
-    row![version, status].spacing(8).align_y(Center).into()
+    row![version, status].spacing(8).align_y(Center).boxed()
 }
 
 fn identity_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {
@@ -137,7 +138,7 @@ fn identity_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {
             if let Some(identity) = previous {
                 body = body.push(identity_ready(tool, identity));
             }
-            body.into()
+            body.boxed()
         }
         LoadState::Failed { error, previous } => {
             let mut body = column![error_text(error)].spacing(12);
@@ -145,7 +146,7 @@ fn identity_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {
                 body = body.push(identity_ready(tool, identity));
             }
             body = body.push(refresh_all_button());
-            body.into()
+            body.boxed()
         }
         LoadState::Ready(identity) => identity_ready(tool, identity),
     }
@@ -164,7 +165,7 @@ fn identity_ready<'a>(tool: &'a ToolCardVm, identity: &'a ToolIdentityVm) -> Ele
             body = body.push(install_command_row(command));
         }
 
-        return body.into();
+        return body.boxed();
     }
 
     let version = identity.version.as_deref().unwrap_or("Not reported");
@@ -190,7 +191,7 @@ fn identity_ready<'a>(tool: &'a ToolCardVm, identity: &'a ToolIdentityVm) -> Ele
         body = body.push(error_text(error));
     }
 
-    body.into()
+    body.boxed()
 }
 
 fn install_command_row<'a>(command: &'a str) -> Element<'a, UiAction> {
@@ -202,7 +203,7 @@ fn install_command_row<'a>(command: &'a str) -> Element<'a, UiAction> {
     ]
     .spacing(12)
     .align_y(Center)
-    .into()
+    .boxed()
 }
 
 /// The identity row's escape hatch: identity reads are local and cheap, so a
@@ -212,7 +213,7 @@ fn refresh_all_button() -> Element<'static, UiAction> {
     icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
         .on_press(UiAction::RefreshToolchain)
         .padding(COMPACT)
-        .into()
+        .boxed()
 }
 
 /// A failed update or sign-in row re-reads only its own tool's pair; the
@@ -221,20 +222,20 @@ fn retry_button(tool: ToolId) -> Element<'static, UiAction> {
     icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
         .on_press(UiAction::RetryToolNetwork(tool))
         .padding(COMPACT)
-        .into()
+        .boxed()
 }
 
 fn update_section<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, UiAction> {
     match &tool.update.state {
         LoadState::Idle => column![caption("Update"), hint("The update check has not run yet."),]
             .spacing(8)
-            .into(),
+            .boxed(),
         LoadState::Loading { previous } => {
             let mut body = column![caption("Update"), loading("Checking for updates…")].spacing(8);
             if let Some(info) = previous {
                 body = body.push(update_ready(tool, info, job_running));
             }
-            body.into()
+            body.boxed()
         }
         LoadState::Failed { error, previous } => {
             let mut body = column![caption("Update"), error_text(error)].spacing(8);
@@ -242,7 +243,7 @@ fn update_section<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, Ui
                 body = body.push(update_ready(tool, info, job_running));
             }
             body = body.push(retry_button(tool.id));
-            body.into()
+            body.boxed()
         }
         LoadState::Ready(info) => update_ready(tool, info, job_running),
     }
@@ -284,17 +285,18 @@ fn update_ready<'a>(
     .spacing(10)
     .align_y(Center);
 
-    line = line.push(space().width(Fill));
-    line = line.push(review);
+    line = line.push(space().width(Fill).boxed());
+    line = line.push(review.boxed());
     if let Some(url) = &tool.release_url {
         line = line.push(
             icon_button(icons::EXTERNAL_LINK, "Release page", ButtonKind::Secondary)
                 .on_press(UiAction::OpenExternalUrl(url.clone()))
-                .padding(COMPACT),
+                .padding(COMPACT)
+                .boxed(),
         );
     }
 
-    line.into()
+    line.boxed()
 }
 
 fn auth_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {
@@ -304,14 +306,14 @@ fn auth_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {
             hint("The sign-in state has not been read yet."),
         ]
         .spacing(8)
-        .into(),
+        .boxed(),
         LoadState::Loading { previous } => {
             let mut body =
                 column![caption("Sign-in"), loading("Reading sign-in state…")].spacing(8);
             if let Some(info) = previous {
                 body = body.push(auth_ready(tool, info));
             }
-            body.into()
+            body.boxed()
         }
         LoadState::Failed { error, previous } => {
             let mut body = column![caption("Sign-in"), error_text(error)].spacing(8);
@@ -319,7 +321,7 @@ fn auth_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {
                 body = body.push(auth_ready(tool, info));
             }
             body = body.push(retry_button(tool.id));
-            body.into()
+            body.boxed()
         }
         LoadState::Ready(info) => auth_ready(tool, info),
     }
@@ -338,7 +340,8 @@ fn auth_ready<'a>(tool: &'a ToolCardVm, info: &'a ToolAuthInfoVm) -> Element<'a,
                     .padding(COMPACT),
             ]
             .spacing(12)
-            .align_y(Center),
+            .align_y(Center)
+            .boxed(),
         );
         body = body.push(hint(format!(
             "Sign in with `{}`. The app never runs it for you.",
@@ -362,12 +365,13 @@ fn auth_ready<'a>(tool: &'a ToolCardVm, info: &'a ToolAuthInfoVm) -> Element<'a,
                         .padding(COMPACT),
                 ]
                 .spacing(12)
-                .align_y(Center),
+                .align_y(Center)
+                .boxed(),
             );
         }
     }
 
-    body.into()
+    body.boxed()
 }
 
 /// The copy-login prompt for a card with an account that needs attention.
@@ -407,7 +411,7 @@ fn account_row(account: &ToolAuthRowVm) -> Element<'_, UiAction> {
         line = line.push(badge("active", Tone::Success));
     }
 
-    line.into()
+    line.boxed()
 }
 
 #[cfg(test)]
