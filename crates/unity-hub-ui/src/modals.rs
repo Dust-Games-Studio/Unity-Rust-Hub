@@ -691,7 +691,7 @@ fn upgrade_modal(vm: &UpgradeProjectVm) -> Element<'_, UiAction> {
             .collect();
         let mut section = column![
             labelled("Unity Cloud", crate::components::segmented(choices)),
-            hint("Unity 6.7 and later turns on build-profile diagnostics for a project linked to Unity Cloud. Choose No Cloud to upgrade without linking."),
+            hint("Linking a project to Unity Cloud turns on build-profile diagnostics by default. Choose No Cloud to upgrade without linking."),
         ]
         .spacing(8);
         if vm.cloud_choice == UpgradeCloudChoice::ExistingCloud {
@@ -724,7 +724,7 @@ fn upgrade_modal(vm: &UpgradeProjectVm) -> Element<'_, UiAction> {
         ),
     ];
 
-    if vm.job_running {
+    if vm.upgrade_job_running {
         body = body.push(notice(
             Tone::Info,
             icons::INFO,
@@ -746,7 +746,11 @@ fn upgrade_modal(vm: &UpgradeProjectVm) -> Element<'_, UiAction> {
     ));
     let body = body.spacing(20);
 
-    let close_label = if vm.job_running { "Close" } else { "Cancel" };
+    let close_label = if vm.upgrade_job_running {
+        "Close"
+    } else {
+        "Cancel"
+    };
     let actions = row![
         button(close_label, ButtonKind::Ghost).on_press(UiAction::CloseModal),
         button("Upgrade project", ButtonKind::Primary)
@@ -1029,7 +1033,7 @@ fn verify_modal(vm: &VerifyEditorVm) -> Element<'_, UiAction> {
     let subtitle = format!("Structural check of Unity {} · {build}", vm.version);
 
     let body = column![
-        mono(vm.command.as_str()),
+        command_block(vm.command.as_str()),
         verify_state(&vm.state, vm.show_raw)
     ]
     .spacing(16);
@@ -1605,10 +1609,7 @@ fn job_block(job: &JobVm) -> Element<'_, UiAction> {
                 badge(phase_label(job.phase), tone),
             ]
             .align_y(Center),
-            text(job.command.as_str())
-                .size(font::MONO)
-                .font(fonts::mono())
-                .style(theme::faint_text),
+            command_block(job.command.as_str()),
             iced::widget::progress_bar(0.0..=100.0, job.progress)
                 .length(Fill)
                 .girth(6.0)
@@ -1950,7 +1951,7 @@ fn rollback_cli_modal(vm: &RollbackCliVm) -> Element<'_, UiAction> {
             .width(Fill),
         ],
         hint("Exact command"),
-        mono(vm.command.as_str()),
+        command_block(vm.command.as_str()),
         hint("Rollback is never combined with --check, --changelog, --target, --channel or --dry-run."),
     ]
     .spacing(18);

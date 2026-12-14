@@ -2529,7 +2529,7 @@ fn upgrade_modal() -> ViewModel {
         cloud_choice_required: false,
         cloud_choice: UpgradeCloudChoice::NoCloud,
         cloud_project: String::new(),
-        job_running: false,
+        upgrade_job_running: false,
         error: None,
     }));
     vm
@@ -2555,7 +2555,7 @@ fn upgrade_modal_cloud_choice() -> ViewModel {
             action: Some(ErrorActionVm {
                 label: "Show the command".to_string(),
                 command: Some(
-                    "unity projects upgrade /games/orbital --to 7000.0.0f1 --yes".to_string(),
+                    "unity projects upgrade /games/orbital --to 7000.0.0f1 --yes --cloud-project 'My Team Project'".to_string(),
                 ),
                 kind: ErrorActionKind::ShowCommand,
             }),

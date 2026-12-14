@@ -1291,7 +1291,7 @@ pub struct UpgradeProjectVm {
     pub cloud_project: String,
     /// A project-upgrade job is running; the dialog keeps the choice visible
     /// but refuses to start a second one.
-    pub job_running: bool,
+    pub upgrade_job_running: bool,
     /// The last upgrade failure, kept in the dialog so the user can pick a
     /// different Cloud choice and retry without reopening it.
     pub error: Option<UiError>,

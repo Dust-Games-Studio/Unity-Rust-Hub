@@ -656,7 +656,6 @@ Resolution order for the binary:
   Command, log, and command-preview blocks provide a Copy action instead; a
   read-only selectable code block would need a stateful `text_editor`.
 
-
 - No Editor uninstall, module removal, or disk-usage tools.
 - No running-Editor control beyond a read-only list; the Pipeline package is not required.
 - Project upgrades are restricted to installed Editors.

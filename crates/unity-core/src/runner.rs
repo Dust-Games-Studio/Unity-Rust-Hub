@@ -1401,7 +1401,7 @@ pub fn run_raw_spec(spec: &CommandSpec, timeout: Duration) -> Result<RawOutput, 
 }
 
 fn spawn_error(spec: &CommandSpec, err: std::io::Error) -> UnityError {
-    if err.kind() == std::io::ErrorKind::NotFound {
+    let mut error = if err.kind() == std::io::ErrorKind::NotFound {
         UnityError::new(
             "CLI_NOT_FOUND",
             format!(
@@ -1413,7 +1413,12 @@ fn spawn_error(spec: &CommandSpec, err: std::io::Error) -> UnityError {
     } else {
         UnityError::new("SPAWN_FAILED", "The Unity CLI could not be started.")
             .with_detail(format!("{}: {err}", spec.program.display()))
-    }
+    };
+    error.extra.insert(
+        crate::errors::ATTEMPTED_COMMAND.to_string(),
+        Value::String(spec.display()),
+    );
+    error
 }
 
 /// Runs a child with a hard deadline. `Command::output` cannot be cancelled, so
@@ -1460,7 +1465,7 @@ fn run_command(spec: &CommandSpec, timeout: Duration) -> Result<std::process::Ou
             // open. The process exit closes them and the detached threads end.
             drop(stdout_reader);
             drop(stderr_reader);
-            return Err(UnityError::new(
+            let mut error = UnityError::new(
                 surface::error_code::TIMEOUT,
                 "The Unity CLI did not respond in time.",
             )
@@ -1468,7 +1473,12 @@ fn run_command(spec: &CommandSpec, timeout: Duration) -> Result<std::process::Ou
                 "No result after {:.0}s from `{}`.",
                 timeout.as_secs_f64(),
                 spec.program.display()
-            )));
+            ));
+            error.extra.insert(
+                crate::errors::ATTEMPTED_COMMAND.to_string(),
+                Value::String(spec.display()),
+            );
+            return Err(error);
         }
 
         std::thread::sleep(Duration::from_millis(10));
@@ -3447,22 +3457,40 @@ mod tests {
 
         let project = std::env::temp_dir();
         let project = project.to_string_lossy();
+        let expected = |version: &str, cloud: &[&str]| {
+            let mut args = svec(&[
+                "projects",
+                "upgrade",
+                project.as_ref(),
+                "--to",
+                version,
+                "--yes",
+            ]);
+            args.extend(cloud.iter().map(|value| value.to_string()));
+            args.extend(svec(&[
+                "--format",
+                "ndjson",
+                "--no-pager",
+                "--no-banner",
+                "--non-interactive",
+            ]));
+            args
+        };
 
         let below = cli
             .upgrade_project_spec(&project, "6000.6.6f1", UpgradeCloud::NewCloud, None)
             .unwrap();
-        assert!(!below.args.iter().any(|arg| arg == "--cloud"));
-        assert!(!below.args.iter().any(|arg| arg == "--no-cloud"));
+        assert_eq!(below.args, expected("6000.6.6f1", &[]));
 
         let no_cloud = cli
             .upgrade_project_spec(&project, "7000.0.0f1", UpgradeCloud::NoCloud, None)
             .unwrap();
-        assert!(no_cloud.args.contains(&"--no-cloud".to_string()));
+        assert_eq!(no_cloud.args, expected("7000.0.0f1", &["--no-cloud"]));
 
         let new_cloud = cli
             .upgrade_project_spec(&project, "7000.0.0f1", UpgradeCloud::NewCloud, None)
             .unwrap();
-        assert!(new_cloud.args.contains(&"--cloud".to_string()));
+        assert_eq!(new_cloud.args, expected("7000.0.0f1", &["--cloud"]));
 
         let existing = cli
             .upgrade_project_spec(
@@ -3472,10 +3500,10 @@ mod tests {
                 Some("My Team Project"),
             )
             .unwrap();
-        assert!(existing
-            .args
-            .windows(2)
-            .any(|pair| pair == ["--cloud-project", "My Team Project"]));
+        assert_eq!(
+            existing.args,
+            expected("7000.0.0f1", &["--cloud-project", "My Team Project"])
+        );
 
         assert!(cli
             .upgrade_project_spec(

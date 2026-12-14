@@ -1,4 +1,4 @@
-use iced::widget::{column, row};
+use iced::widget::{column, container, row, space};
 use iced::{Center, Element, Fill};
 
 use unity_hub_model::{
@@ -6,8 +6,8 @@ use unity_hub_model::{
 };
 
 use crate::components::{
-    badge, button, card, card_with, checkbox, command_block, divided, empty, error_text, hint,
-    icon_button, list_row, loading, mono, page_header, text_input, ButtonKind, COMPACT,
+    badge, button, card, card_with, checkbox, divided, empty, error_text, hint, icon_button,
+    list_row, loading, mono, mono_wrapping, page_header, text_input, ButtonKind, COMPACT,
 };
 use crate::fonts;
 use crate::icons;
@@ -462,7 +462,22 @@ fn command_line<'a>(command: &'a str) -> Element<'a, UiAction> {
         return hint("The command is not available yet.");
     }
 
-    command_block(command)
+    container(
+        row![
+            crate::icons::icon(icons::TERMINAL, font::ICON_SMALL).style(theme::faint_text),
+            mono_wrapping(command),
+            space().width(Fill),
+            icon_button(icons::COPY, "Copy command", ButtonKind::Ghost)
+                .on_press(UiAction::CopyText(command.to_string()))
+                .padding(COMPACT),
+        ]
+        .spacing(8)
+        .align_y(Center),
+    )
+    .padding([10.0, 12.0])
+    .width(Fill)
+    .style(theme::inset)
+    .into()
 }
 
 fn detail<'a>(label: &'a str, value: &'a str) -> Element<'a, UiAction> {

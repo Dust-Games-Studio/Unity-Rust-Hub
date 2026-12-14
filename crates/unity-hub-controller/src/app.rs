@@ -22,8 +22,8 @@ use unity_core::models::{
 use unity_core::runner::{upgrade_needs_cloud_choice, UpgradeCloud};
 use unity_core::surface::{cli_code, error_code};
 use unity_core::versions::{
-    validate_archive_path, validate_output_dir, validate_package_id, validate_project_name,
-    validate_project_path, validate_template_version,
+    validate_archive_path, validate_cloud_project, validate_output_dir, validate_package_id,
+    validate_project_name, validate_project_path, validate_template_version,
 };
 use unity_core::{
     AuthState, CommandSpec, DiagnoseTopic as CliDiagnose, DoctorRead, EditorVerifyRead,
@@ -7019,7 +7019,7 @@ impl App {
                     .as_ref()
                     .is_some_and(|job| job.kind == "project-upgrade" && job.is_running());
                 let existing_ready = self.upgrade_cloud != UpgradeCloudChoice::ExistingCloud
-                    || !self.upgrade_cloud_project.trim().is_empty();
+                    || validate_cloud_project(&self.upgrade_cloud_project).is_ok();
                 let can_upgrade = self.upgrade_confirmed
                     && self.upgrade_target.is_some()
                     && !self.job_running()
@@ -7046,7 +7046,7 @@ impl App {
                     cloud_choice_required,
                     cloud_choice: self.upgrade_cloud,
                     cloud_project: self.upgrade_cloud_project.clone(),
-                    job_running: upgrade_running,
+                    upgrade_job_running: upgrade_running,
                     error,
                 }))
             }
@@ -9814,6 +9814,19 @@ mod tests {
             panic!("expected the upgrade dialog")
         };
         assert!(upgrade.can_upgrade);
+
+        let _ = app.update(Message::UpgradeCloudProjectChanged("-force".to_string()));
+        let view = app.view_model();
+        let Some(ModalVm::UpgradeProject(upgrade)) = view.modal else {
+            panic!("expected the upgrade dialog")
+        };
+        assert!(
+            !upgrade.can_upgrade,
+            "a flag-like Cloud project name is rejected before the click"
+        );
+        let _ = app.update(Message::UpgradeCloudProjectChanged(
+            "My Team Project".to_string(),
+        ));
 
         let _ = app.update(Message::StartUpgrade);
         let job = app.active_job.as_ref().expect("the upgrade job starts");
