@@ -1,5 +1,6 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, pick_list, row, space};
-use iced::{Center, Element, Fill};
+use iced::{Center, Element, Fill, Length};
 
 use unity_hub_model::{
     CheckStatus, EditorModulesVm, InstallCliVm, JobPhase, JobVm, LoadState, ModalVm,
@@ -43,7 +44,7 @@ pub fn view(modal: &ModalVm) -> Element<'_, UiAction> {
         .width(Fill)
         .height(Fill)
         .style(theme::modal_screen)
-        .into()
+        .boxed()
 }
 
 /// Shared dialog frame: title and subtitle with a round close button, the
@@ -100,11 +101,11 @@ fn dialog_sized<'a>(
     .width(width)
     .padding(28)
     .style(theme::modal)
-    .into()
+    .boxed()
 }
 
 fn labelled<'a>(label: &'a str, control: Element<'a, UiAction>) -> Element<'a, UiAction> {
-    column![field_label(label), control].spacing(8).into()
+    column![field_label(label), control].spacing(8).boxed()
 }
 
 fn styled_pick_list<'a>(
@@ -113,7 +114,8 @@ fn styled_pick_list<'a>(
     on_select: impl Fn(String) -> UiAction + 'a,
     placeholder: &str,
 ) -> Element<'a, UiAction> {
-    pick_list(options, selected, on_select)
+    pick_list(selected, options, |option: &String| option.clone())
+        .on_select(on_select)
         .text_size(ui::font_size(font::BODY))
         .font(fonts::regular())
         .padding(PICK_LIST_PADDING)
@@ -122,7 +124,7 @@ fn styled_pick_list<'a>(
         .menu_style(theme::menu)
         .width(Fill)
         .placeholder(placeholder.to_string())
-        .into()
+        .boxed()
 }
 
 fn install_cli_modal(vm: &InstallCliVm) -> Element<'_, UiAction> {
@@ -165,8 +167,8 @@ fn install_cli_modal(vm: &InstallCliVm) -> Element<'_, UiAction> {
     dialog(
         "Install the Unity CLI",
         "Unity's official installer runs locally. This app does not bundle the CLI.",
-        body.into(),
-        actions.into(),
+        body.boxed(),
+        actions.boxed(),
     )
 }
 
@@ -189,7 +191,8 @@ fn tool_update_modal(vm: &ToolUpdateModalVm) -> Element<'_, UiAction> {
                     .font(fonts::medium()),
                 hint("The raw log and Cancel are on the job card. Closing this dialog does not stop the job."),
             ]
-            .spacing(6),
+            .spacing(6)
+            .boxed(),
         ));
     }
 
@@ -203,7 +206,7 @@ fn tool_update_modal(vm: &ToolUpdateModalVm) -> Element<'_, UiAction> {
         WIDE_DIALOG_WIDTH,
         vm.name.clone(),
         tool_update_subtitle(vm),
-        body.into(),
+        body.boxed(),
         tool_update_actions(vm),
     )
 }
@@ -243,19 +246,20 @@ fn tool_update_notes(notes: &LoadState<ToolNotesVm>, tool: ToolId) -> Element<'_
             if let Some(notes) = previous {
                 body = body.push(tool_update_notes_ready(notes));
             }
-            body.into()
+            body.boxed()
         }
         LoadState::Failed { error, previous } => {
             let mut body = column![error_text(error)].spacing(12).width(Fill);
             body = body.push(
                 icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
                     .on_press(UiAction::ReviewToolUpdate(tool))
-                    .padding(COMPACT),
+                    .padding(COMPACT)
+                    .boxed(),
             );
             if let Some(notes) = previous {
                 body = body.push(tool_update_notes_ready(notes));
             }
-            body.into()
+            body.boxed()
         }
         LoadState::Ready(notes) => tool_update_notes_ready(notes),
     }
@@ -276,7 +280,8 @@ fn tool_update_notes_ready(notes: &ToolNotesVm) -> Element<'_, UiAction> {
                         hint(format!("{} · {}", item.section, item.reason)),
                     ]
                     .spacing(2)
-                    .width(Fill),
+                    .width(Fill)
+                    .boxed(),
                 );
             }
         }
@@ -294,7 +299,8 @@ fn tool_update_notes_ready(notes: &ToolNotesVm) -> Element<'_, UiAction> {
                 .font(fonts::medium()),
                 items,
             ]
-            .spacing(8),
+            .spacing(8)
+            .boxed(),
         ));
     } else {
         body = body.push(hint("The release notes do not mark a breaking change."));
@@ -318,10 +324,15 @@ fn tool_update_notes_ready(notes: &ToolNotesVm) -> Element<'_, UiAction> {
         )
         .spacing(10)
         .width(Fill);
-        body = body.push(container(scroll(blocks)).max_height(300.0).width(Fill));
+        body = body.push(
+            container(scroll(blocks.boxed()))
+                .height(Length::Fit.max(300.0))
+                .width(Fill)
+                .boxed(),
+        );
     }
 
-    body.into()
+    body.boxed()
 }
 
 /// One release's grouped notes. A body the parser could not read falls back to
@@ -337,7 +348,8 @@ fn tool_release_block(release: &ToolReleaseNotesVm) -> Element<'_, UiAction> {
         header = header.push(
             text(date.as_str())
                 .size(font::SMALL)
-                .style(theme::muted_text),
+                .style(theme::muted_text)
+                .boxed(),
         );
     }
     if release.parse_empty {
@@ -352,10 +364,11 @@ fn tool_release_block(release: &ToolReleaseNotesVm) -> Element<'_, UiAction> {
     if release.parse_empty {
         content = content.push(
             container(scroll(mono_wrapping(release.raw.as_str())))
-                .max_height(180.0)
+                .height(Length::Fit.max(180.0))
                 .width(Fill)
                 .padding(12)
-                .style(theme::inset),
+                .style(theme::inset)
+                .boxed(),
         );
     } else if release.sections.is_empty() {
         content = content.push(hint("This release has no sectioned notes."));
@@ -368,13 +381,15 @@ fn tool_release_block(release: &ToolReleaseNotesVm) -> Element<'_, UiAction> {
                         .size(font::BODY)
                         .line_height(1.5)
                         .style(theme::muted_text)
-                        .width(Fill),
+                        .width(Fill)
+                        .boxed(),
                 );
             }
             content = content.push(
                 column![caption(section.title.clone()), entries]
                     .spacing(6)
-                    .width(Fill),
+                    .width(Fill)
+                    .boxed(),
             );
         }
     }
@@ -383,7 +398,7 @@ fn tool_release_block(release: &ToolReleaseNotesVm) -> Element<'_, UiAction> {
         .padding(16)
         .width(Fill)
         .style(theme::outline)
-        .into()
+        .boxed()
 }
 
 /// The plan the controller resolved: how it runs and the exact command. A
@@ -400,7 +415,8 @@ fn tool_update_command(vm: &ToolUpdateModalVm) -> Element<'_, UiAction> {
                     .style(theme::muted_text),
             ]
             .spacing(10)
-            .align_y(Center),
+            .align_y(Center)
+            .boxed(),
         );
     }
 
@@ -425,23 +441,25 @@ fn tool_update_command(vm: &ToolUpdateModalVm) -> Element<'_, UiAction> {
         command_row = command_row.push(
             icon_button(icons::COPY, "Copy command", ButtonKind::Secondary)
                 .on_press(UiAction::CopyToolUpdateCommand(vm.tool))
-                .padding(COMPACT),
+                .padding(COMPACT)
+                .boxed(),
         );
 
         preview = preview.push(
             container(command_row)
                 .padding([12.0, 14.0])
                 .width(Fill)
-                .style(theme::inset),
+                .style(theme::inset)
+                .boxed(),
         );
-        section = section.push(preview);
+        section = section.push(preview.boxed());
     }
 
     if let Some(note) = &vm.command_note {
         section = section.push(hint(note.as_str()));
     }
 
-    section.into()
+    section.boxed()
 }
 
 /// Cancel, the release page when there is one, and the primary Update only
@@ -458,21 +476,23 @@ fn tool_update_actions(vm: &ToolUpdateModalVm) -> Element<'_, UiAction> {
                 "Open release page",
                 ButtonKind::Secondary,
             )
-            .on_press(UiAction::OpenExternalUrl(url.clone())),
+            .on_press(UiAction::OpenExternalUrl(url.clone()))
+            .boxed(),
         );
     }
 
     actions = actions.push(
         icon_button(icons::CIRCLE_ARROW_UP, "Update", ButtonKind::Primary)
-            .on_press_maybe(vm.can_apply.then_some(UiAction::ApplyToolUpdate(vm.tool))),
+            .on_press_maybe(vm.can_apply.then_some(UiAction::ApplyToolUpdate(vm.tool)))
+            .boxed(),
     );
 
     let mut footer = column![].spacing(8).align_x(iced::Alignment::End);
     if let Some(reason) = &vm.blocked_reason {
         footer = footer.push(hint(reason.as_str()));
     }
-    footer = footer.push(actions);
-    footer.into()
+    footer = footer.push(actions.boxed());
+    footer.boxed()
 }
 
 fn editor_modules_modal(vm: &EditorModulesVm) -> Element<'_, UiAction> {
@@ -495,14 +515,14 @@ fn editor_modules_modal(vm: &EditorModulesVm) -> Element<'_, UiAction> {
                     container(module_checkbox(module))
                         .padding([13.0, 16.0])
                         .width(Fill)
-                        .into()
+                        .boxed()
                 })
                 .collect(),
         );
-        container(container(scroll(list)).max_height(280))
+        container(container(scroll(list.boxed())).height(Length::Fit.max(280.0)))
             .width(Fill)
             .style(theme::outline)
-            .into()
+            .boxed()
     } else if vm.modules.is_loading() {
         loading("Loading modules…")
     } else {
@@ -574,8 +594,8 @@ fn editor_modules_modal(vm: &EditorModulesVm) -> Element<'_, UiAction> {
     dialog(
         format!("Modules for Unity {}", vm.editor_version),
         subtitle,
-        body.into(),
-        actions.into(),
+        body.boxed(),
+        actions.boxed(),
     )
 }
 
@@ -585,7 +605,7 @@ fn module_checkbox(module: &ModuleOptionVm) -> Element<'static, UiAction> {
         UiAction::ToggleDialogModule(id.clone(), value)
     })
     .width(Fill)
-    .into()
+    .boxed()
 }
 
 fn version_cell<'a>(
@@ -606,7 +626,8 @@ fn version_cell<'a>(
             text(architecture)
                 .size(font::SMALL)
                 .font(fonts::mono())
-                .style(theme::muted_text),
+                .style(theme::muted_text)
+                .boxed(),
         );
     }
 
@@ -614,9 +635,9 @@ fn version_cell<'a>(
         container(content.align_x(iced::Alignment::End))
             .width(Fill)
             .align_right(Fill)
-            .into()
+            .boxed()
     } else {
-        container(content).width(Fill).into()
+        container(content).width(Fill).boxed()
     }
 }
 
