@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 use unity_core::advisory::{advisories_from_value, AdvisorySink, CliAdvisory};
 use unity_core::envelope::CliEnvelope;
-use unity_core::errors::{code_for_exit_code, message_for_exit_code};
+use unity_core::errors::{code_for_exit_code, message_for_exit_code, ATTEMPTED_COMMAND};
 use unity_core::{scrub_appimage_env, CommandSpec, UnityError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,7 +154,8 @@ impl JobManager {
             }
         })?;
 
-        unity_core::trace::record("job", &spec.display(), Duration::ZERO, None);
+        let display = spec.display();
+        unity_core::trace::record("job", &display, Duration::ZERO, None);
 
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
@@ -174,6 +175,7 @@ impl JobManager {
 
         let manager = self.clone();
         let task_id = id.clone();
+        let thread_display = display.clone();
 
         std::thread::spawn(move || {
             let stderr_thread = stderr.map(|stderr| {
@@ -245,7 +247,7 @@ impl JobManager {
                         .with_exit_code(exit_code),
                 )
             } else if !succeeded {
-                Some(job_error(last_result.as_ref(), exit_code))
+                Some(job_error(last_result.as_ref(), exit_code, &thread_display))
             } else {
                 None
             };
@@ -274,7 +276,7 @@ impl JobManager {
         Ok(JobStarted {
             id,
             kind: kind.to_string(),
-            command: spec.display(),
+            command: display,
         })
     }
 
@@ -540,22 +542,32 @@ fn job_succeeded(process_succeeded: bool, last_result: Option<&Value>) -> bool {
             != Some(false)
 }
 
-fn job_error(result: Option<&Value>, exit_code: Option<i32>) -> UnityError {
+fn job_error(result: Option<&Value>, exit_code: Option<i32>, command: &str) -> UnityError {
     if let Some(result) = result {
         if let Ok(envelope) = serde_json::from_value::<CliEnvelope<Value>>(result.clone()) {
             if let Some(error) = envelope.errors.first() {
-                return error.to_unity_error(exit_code, "");
+                let mut error = error.to_unity_error(exit_code, "");
+                error.extra.insert(
+                    ATTEMPTED_COMMAND.to_string(),
+                    Value::String(command.to_string()),
+                );
+                return error;
             }
         }
     }
 
-    UnityError::new(
+    let mut error = UnityError::new(
         exit_code.map(code_for_exit_code).unwrap_or("JOB_FAILED"),
         exit_code
             .map(message_for_exit_code)
             .unwrap_or("The job ended without an exit status."),
     )
-    .with_exit_code(exit_code)
+    .with_exit_code(exit_code);
+    error.extra.insert(
+        ATTEMPTED_COMMAND.to_string(),
+        Value::String(command.to_string()),
+    );
+    error
 }
 
 fn now_millis() -> u128 {
@@ -644,7 +656,11 @@ mod tests {
             }]
         });
 
-        let error = job_error(Some(&result), Some(6));
+        let error = job_error(
+            Some(&result),
+            Some(6),
+            "unity projects upgrade /tmp/game --to 7000.0.0f1 --yes",
+        );
 
         assert_eq!(error.code, "PROJECT_OPEN_IN_EDITOR");
         assert_eq!(
@@ -656,15 +672,23 @@ mod tests {
             Some("Close that Editor and retry.")
         );
         assert_eq!(error.exit_code, Some(6));
+        assert_eq!(
+            error.extra.get("command").and_then(Value::as_str),
+            Some("unity projects upgrade /tmp/game --to 7000.0.0f1 --yes")
+        );
     }
 
     #[test]
     fn job_error_falls_back_to_exit_code_semantics() {
-        let error = job_error(None, Some(6));
+        let error = job_error(None, Some(6), "unity install lts --yes");
 
         assert_eq!(error.code, "COMMAND_FAILED");
         assert_eq!(error.message, "The Unity CLI command failed.");
         assert_eq!(error.exit_code, Some(6));
+        assert_eq!(
+            error.extra.get("command").and_then(Value::as_str),
+            Some("unity install lts --yes")
+        );
     }
 
     #[test]

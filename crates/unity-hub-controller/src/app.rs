@@ -4016,7 +4016,12 @@ impl App {
                 RemediationKind::OpenEditor => ErrorActionKind::OpenEditor,
                 RemediationKind::EnterToken => ErrorActionKind::EnterToken,
                 RemediationKind::InstallGit => ErrorActionKind::InstallGit,
-                RemediationKind::ShowCommand => ErrorActionKind::ShowCommand,
+                RemediationKind::ShowCommand => {
+                    // A ShowCommand button without a command can only fail;
+                    // the error above already carries the guidance.
+                    remediation.command.as_ref()?;
+                    ErrorActionKind::ShowCommand
+                }
                 RemediationKind::Confirm => ErrorActionKind::Confirm,
                 RemediationKind::ShowBusy => ErrorActionKind::ShowBusy,
                 RemediationKind::AnswerDialog => ErrorActionKind::AnswerDialog,
@@ -11756,13 +11761,15 @@ mod tests {
         app.modal = Modal::RollbackCli;
         app.rollback_confirmed = true;
 
+        let mut error = UnityError::new("BAD_ARGS", "Rollback cannot be combined with --target.");
+        error.extra.insert(
+            unity_core::errors::ATTEMPTED_COMMAND.to_string(),
+            Value::String("unity self-update --rollback --yes".to_string()),
+        );
         let _ = app.handle_finished_job(
             "cli-rollback".to_string(),
             JobState::Failed,
-            Some(UnityError::new(
-                "BAD_ARGS",
-                "Rollback cannot be combined with --target.",
-            )),
+            Some(error),
             None,
         );
 
@@ -11776,6 +11783,30 @@ mod tests {
         assert_eq!(error.code, "BAD_ARGS");
         let action = error.action.as_ref().expect("a copy action");
         assert_eq!(action.kind, ErrorActionKind::ShowCommand);
+        assert_eq!(
+            action.command.as_deref(),
+            Some("unity self-update --rollback --yes")
+        );
+    }
+
+    #[test]
+    fn show_command_without_a_command_has_no_dead_action() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.modal = Modal::RollbackCli;
+
+        let _ = app.handle_finished_job(
+            "cli-rollback".to_string(),
+            JobState::Failed,
+            Some(UnityError::new("BAD_ARGS", "bad arguments")),
+            None,
+        );
+
+        let vm = app.view_model();
+        let Some(ModalVm::RollbackCli(rollback)) = &vm.modal else {
+            panic!("expected the rollback dialog");
+        };
+        let error = rollback.error.as_ref().expect("rollback error");
+        assert!(error.action.is_none(), "no command means no action");
     }
 
     fn doctor_read() -> DoctorRead {

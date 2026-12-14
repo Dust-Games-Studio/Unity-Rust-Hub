@@ -3,6 +3,10 @@ use serde_json::{Map, Value};
 
 use crate::envelope::CliRemediation;
 
+/// The key in [`UnityError::extra`] that carries the exact command the app
+/// attempted. It is display text for error actions, never something to run.
+pub const ATTEMPTED_COMMAND: &str = "command";
+
 /// A structured failure from the Unity CLI or from the adapter itself.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -197,7 +201,7 @@ impl ErrorRemediation {
 /// proxy (for example `UNITY_PROXY=http://proxy:8080`). The adapter never reads
 /// the environment itself, so callers and tests stay deterministic.
 pub fn remediation_for(error: &UnityError, proxy: Option<&str>) -> Option<ErrorRemediation> {
-    cli_remediation(error)
+    let mut remediation = cli_remediation(error)
         .or_else(|| {
             // 1.1.0: a dialog-blocked command exits 18 even when the Editor's
             // own envelope still names `EDITOR_TIMEOUT`.
@@ -211,7 +215,24 @@ pub fn remediation_for(error: &UnityError, proxy: Option<&str>) -> Option<ErrorR
             error
                 .exit_code
                 .and_then(|code| exit_remediation(code, proxy))
-        })
+        });
+
+    // `ShowCommand` is only useful when it has the invocation to show. The
+    // CLI rarely repeats the attempted command in a BAD_ARGS error, so the
+    // adapter attaches it to every command failure and this is the fallback.
+    if let Some(remediation) = remediation.as_mut() {
+        if remediation.kind == RemediationKind::ShowCommand && remediation.command.is_none() {
+            remediation.command = error
+                .extra
+                .get(ATTEMPTED_COMMAND)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|command| !command.is_empty())
+                .map(str::to_string);
+        }
+    }
+
+    remediation
 }
 
 /// The CLI's `remediation` field, which `CliError` flattens into `extra`.
@@ -776,6 +797,23 @@ mod tests {
         ] {
             assert!(!error.is_blocked_by_dialog(), "{}", error.code);
         }
+    }
+
+    #[test]
+    fn show_command_falls_back_to_the_attempted_command() {
+        let mut error = error("INVALID_COMMAND_ARGS", Some(2));
+        error.extra.insert(
+            ATTEMPTED_COMMAND.to_string(),
+            serde_json::json!("unity projects upgrade /tmp/game --to 7000.0.0f1 --yes"),
+        );
+
+        let remediation = remediation_for(&error, None).expect("show command");
+
+        assert_eq!(remediation.kind, RemediationKind::ShowCommand);
+        assert_eq!(
+            remediation.command.as_deref(),
+            Some("unity projects upgrade /tmp/game --to 7000.0.0f1 --yes")
+        );
     }
 
     #[test]

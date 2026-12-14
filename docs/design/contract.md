@@ -805,6 +805,9 @@ Resolution order in `unity-core::errors::remediation_for`:
    Show status; `AWAITING_INPUT` / `EDITOR_BLOCKED_BY_DIALOG` /
    `PROJECTS_CLOSE_BLOCKED_BY_DIALOG` → Answer the Editor dialog;
    `INVALID_COMMAND_ARGS` → Show the command and name the proxy/PAC variable;
+   when the CLI does not repeat the invocation, the adapter attaches the exact
+   attempted `CommandSpec` to the error and the action copies that; with no
+   command attached, no ShowCommand action is rendered;
    `EDITOR_NOT_INSTALLED` → Install that version;
    `NOT_A_PROJECT` → Choose a project;
    `PROJECTS_REMOVE_NOT_FOUND` → Refresh the project list;

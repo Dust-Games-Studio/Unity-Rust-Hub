@@ -263,6 +263,10 @@ impl UnityCli {
                 None => "The CLI returned no parseable JSON.".to_string(),
             });
             err.exit_code = exit_code;
+            err.extra.insert(
+                crate::errors::ATTEMPTED_COMMAND.to_string(),
+                Value::String(spec.display()),
+            );
             err
         })?;
 
@@ -272,7 +276,12 @@ impl UnityCli {
         self.advisories.push(advisories_from_envelope(&envelope));
 
         if require_success && !envelope.success {
-            return Err(envelope_error(&envelope, &stderr, exit_code));
+            let mut error = envelope_error(&envelope, &stderr, exit_code);
+            error.extra.insert(
+                crate::errors::ATTEMPTED_COMMAND.to_string(),
+                Value::String(spec.display()),
+            );
+            return Err(error);
         }
 
         Ok(Executed {
