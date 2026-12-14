@@ -12,7 +12,7 @@ path = "src/bin/gallery.rs"
 
 [features]
 # GPU rendering through iced's `wgpu` backend. The binary turns it on by
-# default; building without it produces the software-only (`tiny-skia`) build.
+# default; building without it produces the software-only (`vello-cpu`) build.
 gpu = ["iced/wgpu"]
 
 [dependencies]

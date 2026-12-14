@@ -18,8 +18,10 @@ use iced::Font;
 pub const DEFAULT_FAMILY: &str = "Tahoma";
 
 // The chosen family is cached for the frame and only changes when the user
-// picks another one, so leaking it is bounded and keeps `Family` a `Copy`
-// value without re-interning the same name on every lookup.
+// picks another one, so leaking it is bounded: it keeps `family()` returning a
+// `&'static str` without allocating on every frame. It does not avoid interning
+// `Family::name`; iced interns that name in its own global cache on every
+// `regular()` call.
 thread_local! {
     static FAMILY: Cell<Option<&'static str>> = const { Cell::new(None) };
 }

@@ -63,6 +63,8 @@ pub fn icon<'a>(glyph: char, size: f32) -> ScaledText<'a> {
         .font(fonts::ICONS)
         .line_height(1.0)
         .shaping(text::Shaping::Basic)
+        // An icon is decoration, not text: never let a drag select it.
+        .selectable(false)
 }
 
 pub fn pick_list_handle(size: f32) -> iced::widget::pick_list::Handle {

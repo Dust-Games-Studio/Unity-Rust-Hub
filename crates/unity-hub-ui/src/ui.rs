@@ -236,7 +236,9 @@ where
 
 impl<'a, Message> From<ScaledText<'a>> for Element<'a, Message> {
     fn from(value: ScaledText<'a>) -> Self {
-        value.inner._boxed()
+        // Box the wrapper itself, not the text it holds: the `Widget` impl
+        // above is what carries the scale, the style and the selection state.
+        value._boxed()
     }
 }
 

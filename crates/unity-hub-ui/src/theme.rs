@@ -395,17 +395,23 @@ pub fn search_input(
 
 pub fn pick_list(_theme: &Theme, status: widget::pick_list::Status) -> widget::pick_list::Style {
     let palette = &TOKENS.palette;
-    let border_color = match status {
-        widget::pick_list::Status::Active => palette.border_strong,
-        widget::pick_list::Status::Hovered => Color::from_rgb8(0x55, 0x5a, 0x61),
-        widget::pick_list::Status::Opened { .. } => palette.muted,
-        widget::pick_list::Status::Disabled => palette.faint,
+    // A disabled pick-list dims its text and handle like the disabled input
+    // does, and keeps the quiet border instead of a brighter one.
+    let (border_color, text_color, handle_color) = match status {
+        widget::pick_list::Status::Active => (palette.border_strong, palette.text, palette.muted),
+        widget::pick_list::Status::Hovered => (
+            Color::from_rgb8(0x55, 0x5a, 0x61),
+            palette.text,
+            palette.muted,
+        ),
+        widget::pick_list::Status::Opened { .. } => (palette.muted, palette.text, palette.muted),
+        widget::pick_list::Status::Disabled => (palette.border, palette.faint, palette.faint),
     };
 
     widget::pick_list::Style {
-        text_color: palette.text,
+        text_color,
         placeholder_color: palette.faint,
-        handle_color: palette.muted,
+        handle_color,
         background: Background::Color(palette.sunken),
         border: border(border_color, 1.0, radius::CONTROL),
     }
@@ -513,50 +519,59 @@ pub fn divider(_theme: &Theme) -> rule::Style {
 // Text
 
 pub fn primary_text(_theme: &Theme) -> text::Style {
+    let palette = &TOKENS.palette;
     text::Style {
-        color: Some(TOKENS.palette.text),
-        selection: None,
+        color: Some(palette.text),
+        selection: Some(alpha(palette.text, 0.25)),
     }
 }
 
 pub fn muted_text(_theme: &Theme) -> text::Style {
+    let palette = &TOKENS.palette;
     text::Style {
-        color: Some(TOKENS.palette.muted),
-        selection: None,
+        color: Some(palette.muted),
+        selection: Some(alpha(palette.text, 0.25)),
     }
 }
 
 pub fn faint_text(_theme: &Theme) -> text::Style {
+    let palette = &TOKENS.palette;
     text::Style {
-        color: Some(TOKENS.palette.faint),
-        selection: None,
+        color: Some(palette.faint),
+        selection: Some(alpha(palette.text, 0.25)),
     }
 }
 
 pub fn success_text(_theme: &Theme) -> text::Style {
+    let palette = &TOKENS.palette;
     text::Style {
-        color: Some(TOKENS.palette.success),
-        selection: None,
+        color: Some(palette.success),
+        selection: Some(alpha(palette.text, 0.25)),
     }
 }
 
 pub fn danger_text(_theme: &Theme) -> text::Style {
+    let palette = &TOKENS.palette;
     text::Style {
-        color: Some(TOKENS.palette.danger),
-        selection: None,
+        color: Some(palette.danger),
+        selection: Some(alpha(palette.text, 0.25)),
     }
 }
 
 pub fn warning_text(_theme: &Theme) -> text::Style {
+    let palette = &TOKENS.palette;
     text::Style {
-        color: Some(TOKENS.palette.warning),
-        selection: None,
+        color: Some(palette.warning),
+        selection: Some(alpha(palette.text, 0.25)),
     }
 }
 
 pub fn tone_text(tone: Tone) -> impl Fn(&Theme) -> text::Style {
-    move |_theme| text::Style {
-        color: Some(tone_color(tone)),
-        selection: None,
+    move |_theme| {
+        let palette = &TOKENS.palette;
+        text::Style {
+            color: Some(tone_color(tone)),
+            selection: Some(alpha(palette.text, 0.25)),
+        }
     }
 }
