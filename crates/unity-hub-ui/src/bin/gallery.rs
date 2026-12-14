@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use iced::widget::Widget as _;
 use iced::widget::{column, container, pick_list, row, space};
 use iced::window::Screenshot;
 use iced::{Element, Fill, Task, Theme};
@@ -18,12 +19,9 @@ fn main() -> iced::Result {
             iced::Size::new(unity_hub_ui::WINDOW_SIZE.width, height)
         });
 
-    let mut app = iced::application(Gallery::boot, Gallery::update, Gallery::view);
-    for font in unity_hub_ui::fonts::ALL {
-        app = app.font(font);
-    }
-
-    app.default_font(unity_hub_ui::fonts::SANS)
+    iced::application(Gallery::boot, Gallery::update, Gallery::view)
+        .fonts(unity_hub_ui::fonts::ALL)
+        .font(unity_hub_ui::fonts::SANS)
         .title("Unity Rust Hub · design gallery")
         .theme(Gallery::theme)
         .window(iced::window::Settings {
@@ -157,7 +155,8 @@ impl Gallery {
                     .size(16)
                     .font(unity_hub_ui::fonts::regular()),
                 space().width(Fill),
-                pick_list(names, Some(current), Message::Select)
+                pick_list(Some(current), names, |name: &&str| (*name).to_string())
+                    .on_select(Message::Select)
                     .text_size(13.0)
                     .font(unity_hub_ui::fonts::regular())
                     .width(280),
@@ -171,11 +170,13 @@ impl Gallery {
 
         column![
             controls,
-            unity_hub_ui::view(&self.fixtures[self.selected].view_model).map(Message::Ui),
+            unity_hub_ui::view(&self.fixtures[self.selected].view_model)
+                .map(Message::Ui)
+                .boxed(),
         ]
         .width(Fill)
         .height(Fill)
-        .into()
+        .boxed()
     }
 
     fn theme(&self) -> Theme {

@@ -1,3 +1,4 @@
+use iced::widget::Widget as _;
 use iced::{Element, Subscription, Task, Theme};
 
 use unity_hub_controller::{App, Message};
@@ -25,7 +26,9 @@ impl Runtime {
 
     pub fn view(&self) -> Element<'_, Message> {
         unity_hub_ui::fonts::set_family(self.app.font_family());
-        unity_hub_ui::view(&self.view_model).map(Message::from)
+        unity_hub_ui::view(&self.view_model)
+            .map(Message::from)
+            .boxed()
     }
 
     pub fn theme(&self) -> Theme {

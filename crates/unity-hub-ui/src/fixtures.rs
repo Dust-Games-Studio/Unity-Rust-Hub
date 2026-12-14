@@ -40,6 +40,10 @@ pub fn all() -> Vec<Fixture> {
             view_model: overview_missing(),
         },
         Fixture {
+            name: "Overview · loading",
+            view_model: overview_loading(),
+        },
+        Fixture {
             name: "Overview · load error",
             view_model: overview_error(),
         },
@@ -124,8 +128,32 @@ pub fn all() -> Vec<Fixture> {
             view_model: editors_download_only_done(),
         },
         Fixture {
+            name: "Editors · loading",
+            view_model: editors_loading(),
+        },
+        Fixture {
+            name: "Editors · empty",
+            view_model: editors_empty(),
+        },
+        Fixture {
+            name: "Editors · error",
+            view_model: editors_error(),
+        },
+        Fixture {
             name: "Projects",
             view_model: projects(),
+        },
+        Fixture {
+            name: "Projects · loading",
+            view_model: projects_loading(),
+        },
+        Fixture {
+            name: "Projects · empty",
+            view_model: projects_empty(),
+        },
+        Fixture {
+            name: "Projects · error",
+            view_model: projects_error(),
         },
         Fixture {
             name: "Templates",
@@ -136,16 +164,36 @@ pub fn all() -> Vec<Fixture> {
             view_model: templates_empty(),
         },
         Fixture {
+            name: "Templates · loading",
+            view_model: templates_loading(),
+        },
+        Fixture {
             name: "Templates · error",
             view_model: templates_error(),
+        },
+        Fixture {
+            name: "Templates · detail loading",
+            view_model: templates_detail_loading(),
+        },
+        Fixture {
+            name: "Templates · detail error",
+            view_model: templates_detail_error(),
         },
         Fixture {
             name: "Processes",
             view_model: processes(),
         },
         Fixture {
+            name: "Processes · loading",
+            view_model: processes_loading(),
+        },
+        Fixture {
             name: "Processes · empty",
             view_model: processes_empty(),
+        },
+        Fixture {
+            name: "Processes · error",
+            view_model: processes_error(),
         },
         Fixture {
             name: "Processes · unreachable",
@@ -246,6 +294,22 @@ pub fn all() -> Vec<Fixture> {
         Fixture {
             name: "Changelog",
             view_model: changelog(),
+        },
+        Fixture {
+            name: "Changelog · not loaded",
+            view_model: changelog_not_loaded(),
+        },
+        Fixture {
+            name: "Changelog · loading",
+            view_model: changelog_loading(),
+        },
+        Fixture {
+            name: "Changelog · empty",
+            view_model: changelog_empty(),
+        },
+        Fixture {
+            name: "Changelog · error",
+            view_model: changelog_error(),
         },
         Fixture {
             name: "Changelog · filter on",
@@ -604,6 +668,22 @@ fn overview_error() -> ViewModel {
             project_count: None,
         }),
     )
+}
+
+fn overview_loading() -> ViewModel {
+    let mut vm = overview();
+    if let PageVm::Overview(overview) = &mut vm.page {
+        overview.cli = CliCardVm::Loading;
+        overview.update = LoadState::Loading { previous: None };
+        overview.account = AccountCardVm {
+            auth: AuthVm::Loading,
+            license: LicenseVm::Idle,
+        };
+        overview.running = LoadState::Loading { previous: None };
+        overview.editor_count = None;
+        overview.project_count = None;
+    }
+    vm
 }
 
 fn overview_update_flow() -> ViewModel {
@@ -1281,6 +1361,49 @@ fn editors() -> ViewModel {
     )
 }
 
+fn editors_loading() -> ViewModel {
+    let mut vm = editors();
+    if let PageVm::Editors(editors_vm) = &mut vm.page {
+        editors_vm.installed = LoadState::Loading { previous: None };
+        editors_vm.releases = LoadState::Loading { previous: None };
+    }
+    vm
+}
+
+fn editors_empty() -> ViewModel {
+    let mut vm = editors();
+    if let PageVm::Editors(editors_vm) = &mut vm.page {
+        editors_vm.installed = LoadState::Ready(Vec::new());
+        editors_vm.releases = LoadState::Ready(Vec::new());
+    }
+    vm
+}
+
+fn editors_error() -> ViewModel {
+    let mut vm = editors();
+    if let PageVm::Editors(editors_vm) = &mut vm.page {
+        editors_vm.installed = LoadState::Failed {
+            error: UiError {
+                code: "UNEXPECTED_OUTPUT".to_string(),
+                message: "Could not read installed Editors.".to_string(),
+                detail: Some("The CLI returned an unexpected document.".to_string()),
+                action: None,
+            },
+            previous: None,
+        };
+        editors_vm.releases = LoadState::Failed {
+            error: UiError {
+                code: "NETWORK_UNREACHABLE".to_string(),
+                message: "Could not reach the Unity release service.".to_string(),
+                detail: Some("The installed Editors list is independent of this read.".to_string()),
+                action: None,
+            },
+            previous: None,
+        };
+    }
+    vm
+}
+
 fn architecture_options(selected: Option<&str>) -> Vec<ArchitectureOptionVm> {
     [None, Some("x86_64"), Some("arm64")]
         .into_iter()
@@ -1774,6 +1897,44 @@ fn projects() -> ViewModel {
             ]),
         }),
     )
+}
+
+fn projects_loading() -> ViewModel {
+    let mut vm = projects();
+    if let PageVm::Projects(projects) = &mut vm.page {
+        projects.total_count = 0;
+        projects.visible_count = 0;
+        projects.projects = LoadState::Loading { previous: None };
+    }
+    vm
+}
+
+fn projects_empty() -> ViewModel {
+    let mut vm = projects();
+    if let PageVm::Projects(projects) = &mut vm.page {
+        projects.total_count = 0;
+        projects.visible_count = 0;
+        projects.projects = LoadState::Ready(Vec::new());
+    }
+    vm
+}
+
+fn projects_error() -> ViewModel {
+    let mut vm = projects();
+    if let PageVm::Projects(projects) = &mut vm.page {
+        projects.total_count = 0;
+        projects.visible_count = 0;
+        projects.projects = LoadState::Failed {
+            error: UiError {
+                code: "UNEXPECTED_OUTPUT".to_string(),
+                message: "Could not read the project registry.".to_string(),
+                detail: Some("The CLI returned an unexpected document.".to_string()),
+                action: None,
+            },
+            previous: None,
+        };
+    }
+    vm
 }
 
 fn doctor_fixture() -> DoctorVm {
@@ -2384,6 +2545,55 @@ fn changelog_entry(text: &str, app_impact: bool, docs: EntryDocsVm) -> Changelog
         app_impact,
         docs,
     }
+}
+
+fn changelog_not_loaded() -> ViewModel {
+    let mut vm = changelog();
+    if let PageVm::Changelog(changelog) = &mut vm.page {
+        changelog.loaded = false;
+        changelog.versions = Vec::new();
+        changelog.selected_target = None;
+        changelog.state = LoadState::Idle;
+        changelog.raw = LoadState::Idle;
+    }
+    vm
+}
+
+fn changelog_loading() -> ViewModel {
+    let mut vm = changelog();
+    if let PageVm::Changelog(changelog) = &mut vm.page {
+        changelog.state = LoadState::Loading { previous: None };
+    }
+    vm
+}
+
+fn changelog_empty() -> ViewModel {
+    let mut vm = changelog();
+    if let PageVm::Changelog(changelog) = &mut vm.page {
+        let mut data = changelog_data();
+        data.entry_count = 0;
+        data.app_impact_count = 0;
+        data.breaking_changes.clear();
+        data.sections.clear();
+        changelog.state = LoadState::Ready(data);
+    }
+    vm
+}
+
+fn changelog_error() -> ViewModel {
+    let mut vm = changelog();
+    if let PageVm::Changelog(changelog) = &mut vm.page {
+        changelog.state = LoadState::Failed {
+            error: UiError {
+                code: "NETWORK_UNREACHABLE".to_string(),
+                message: "Could not read the CLI changelog.".to_string(),
+                detail: Some("The release notes service could not be reached.".to_string()),
+                action: None,
+            },
+            previous: None,
+        };
+    }
+    vm
 }
 
 fn changelog_filtered() -> ViewModel {
@@ -3030,6 +3240,41 @@ fn templates_error() -> ViewModel {
     )
 }
 
+fn templates_loading() -> ViewModel {
+    let mut vm = templates();
+    if let PageVm::Templates(templates) = &mut vm.page {
+        templates.editors = LoadState::Loading { previous: None };
+        templates.list = LoadState::Loading { previous: None };
+        templates.detail = None;
+    }
+    vm
+}
+
+fn templates_detail_loading() -> ViewModel {
+    let mut vm = templates();
+    if let PageVm::Templates(templates) = &mut vm.page {
+        templates.detail = None;
+        templates.detail_loading = true;
+        templates.detail_error = None;
+    }
+    vm
+}
+
+fn templates_detail_error() -> ViewModel {
+    let mut vm = templates();
+    if let PageVm::Templates(templates) = &mut vm.page {
+        templates.detail = None;
+        templates.detail_loading = false;
+        templates.detail_error = Some(UiError {
+            code: "UNEXPECTED_OUTPUT".to_string(),
+            message: "Could not read template details.".to_string(),
+            detail: Some("The CLI returned an unexpected document.".to_string()),
+            action: None,
+        });
+    }
+    vm
+}
+
 fn process_rows() -> Vec<ProcessRowVm> {
     vec![
         ProcessRowVm {
@@ -3097,6 +3342,36 @@ fn processes_empty() -> ViewModel {
             last_refreshed: Some("14:32:08".to_string()),
         }),
     )
+}
+
+fn processes_loading() -> ViewModel {
+    let mut vm = processes();
+    if let PageVm::Processes(processes) = &mut vm.page {
+        processes.rows = LoadState::Loading { previous: None };
+        processes.metrics_enabled = false;
+        processes.pipeline_available = false;
+        processes.last_refreshed = None;
+    }
+    vm
+}
+
+fn processes_error() -> ViewModel {
+    let mut vm = processes();
+    if let PageVm::Processes(processes) = &mut vm.page {
+        processes.rows = LoadState::Failed {
+            error: UiError {
+                code: "UNEXPECTED_OUTPUT".to_string(),
+                message: "Could not read running Editors.".to_string(),
+                detail: Some("The CLI returned an unexpected document.".to_string()),
+                action: None,
+            },
+            previous: None,
+        };
+        processes.metrics_enabled = false;
+        processes.pipeline_available = false;
+        processes.last_refreshed = None;
+    }
+    vm
 }
 
 fn processes_unreachable() -> ViewModel {
@@ -3254,6 +3529,53 @@ mod tests {
             .find(|fixture| fixture.name == name)
             .map(|fixture| fixture.view_model)
             .unwrap_or_else(|| panic!("missing fixture: {name}"))
+    }
+
+    #[test]
+    fn screen_state_fixtures_cover_loading_empty_error_and_loaded() {
+        let names: Vec<_> = all().into_iter().map(|f| f.name).collect();
+        for name in [
+            "Overview",
+            "Overview · loading",
+            "Overview · CLI missing",
+            "Overview · load error",
+            "Editors",
+            "Editors · loading",
+            "Editors · empty",
+            "Editors · error",
+            "Projects",
+            "Projects · loading",
+            "Projects · empty",
+            "Projects · error",
+            "Templates",
+            "Templates · loading",
+            "Templates · empty",
+            "Templates · error",
+            "Templates · detail loading",
+            "Templates · detail error",
+            "Processes",
+            "Processes · loading",
+            "Processes · empty",
+            "Processes · error",
+            "Changelog",
+            "Changelog · not loaded",
+            "Changelog · loading",
+            "Changelog · empty",
+            "Changelog · error",
+            "Skills",
+            "Skills · loading",
+            "Skills · empty",
+            "Skills · error",
+            "Diagnostics",
+            "Diagnostics · loading",
+            "Diagnostics · fully failed",
+            "Toolchain · three tools",
+            "Toolchain · loading",
+            "Toolchain · load error",
+            "Settings",
+        ] {
+            assert!(names.contains(&name), "missing fixture: {name}");
+        }
     }
 
     #[test]

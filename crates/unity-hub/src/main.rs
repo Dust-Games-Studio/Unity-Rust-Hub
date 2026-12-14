@@ -48,13 +48,10 @@ fn main() -> iced::Result {
         iced::window::icon::from_rgba(include_bytes!("../assets/icon-128.rgba").to_vec(), 128, 128)
             .ok();
 
-    let mut app = iced::application(Runtime::boot, Runtime::update, Runtime::view);
-    for font in unity_hub_ui::fonts::ALL {
-        app = app.font(font);
-    }
-
-    app.executor::<SmallExecutor>()
-        .default_font(unity_hub_ui::fonts::SANS)
+    iced::application(Runtime::boot, Runtime::update, Runtime::view)
+        .executor::<SmallExecutor>()
+        .fonts(unity_hub_ui::fonts::ALL)
+        .font(unity_hub_ui::fonts::SANS)
         .title("Unity Rust Hub")
         .theme(Runtime::theme)
         .subscription(Runtime::subscription)
