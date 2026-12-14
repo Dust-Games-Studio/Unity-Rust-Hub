@@ -197,6 +197,9 @@ update target.
 - **Settings** — explicit CLI path override with auto-detection fallback, a persisted
   text-size setting (100%, 110%, 125%, 150%), and a persisted font family chosen from the
   fonts installed on the PC (default Tahoma).
+- **Selectable text** — body text (labels, hints, notices, changelog prose, dialog
+  copy, diagnostics, and command and log blocks) is selectable and copies with
+  Ctrl/Cmd+C; command and log blocks keep their one-click Copy buttons as well.
 
 - **Actionable errors** — every failed read and job shows the CLI's stable code, its
   message verbatim, the detail, and one code-specific next step: sign in, retry, pick
@@ -651,10 +654,6 @@ Resolution order for the binary:
   clipboard and are not part of this guarantee.
 
 ## Known limitations (v1)
-
-- Body text is not selectable: iced 0.14's `text` widget has no selection model.
-  Command, log, and command-preview blocks provide a Copy action instead; a
-  read-only selectable code block would need a stateful `text_editor`.
 
 - No Editor uninstall, module removal, or disk-usage tools.
 - No running-Editor control beyond a read-only list; the Pipeline package is not required.

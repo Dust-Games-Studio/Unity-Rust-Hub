@@ -10,6 +10,7 @@ use iced::widget::Text;
 use iced::{Element, Event, Font, Length, Pixels, Rectangle, Size, Theme, Vector};
 
 use crate::fonts;
+use crate::theme;
 
 thread_local! {
     static TEXT_SCALE: Cell<f32> = const { Cell::new(1.0) };
@@ -43,20 +44,34 @@ pub fn font_size(base: f32) -> f32 {
 /// The app sets the scale before building the view, so every existing
 /// `text(...).size(...)` call follows the persisted text-size setting.
 pub fn text<'a>(content: impl IntoFragment<'a>) -> ScaledText<'a> {
-    ScaledText {
-        inner: Text::new(content)
+    // Body text inherits its color from the surrounding container and is
+    // selectable by default; iced 0.15 added the selection model that 0.14
+    // did not have.
+    ScaledText::new(
+        Text::new(content)
             .font(fonts::regular())
-            // Body text is selectable by default; iced 0.15 added the
-            // selection model that 0.14 did not have.
-            .selectable(true),
-    }
+            .style(theme::body_text),
+    )
+    .selectable(true)
 }
 
 pub struct ScaledText<'a> {
     inner: Text<'a>,
+    /// Mirrors the inner widget's flag so the default selection contract is
+    /// testable without a renderer.
+    #[cfg(test)]
+    selectable: bool,
 }
 
 impl<'a> ScaledText<'a> {
+    fn new(inner: Text<'a>) -> Self {
+        Self {
+            inner,
+            #[cfg(test)]
+            selectable: false,
+        }
+    }
+
     pub fn size(mut self, size: impl Into<Pixels>) -> Self {
         let size = size.into().0;
         self.inner = self.inner.size(Pixels(scaled_pixels(size)));
@@ -100,6 +115,10 @@ impl<'a> ScaledText<'a> {
 
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.inner = self.inner.selectable(selectable);
+        #[cfg(test)]
+        {
+            self.selectable = selectable;
+        }
         self
     }
 }
@@ -260,5 +279,17 @@ mod tests {
         set_scale(0.0);
         assert_eq!(scale(), 1.0);
         set_scale(1.0);
+    }
+
+    #[test]
+    fn body_text_is_selectable_and_uses_the_selection_token() {
+        assert!(text("hello").selectable);
+        assert!(!text("hello").selectable(false).selectable);
+        assert!(!crate::icons::icon(crate::icons::COPY, 12.0).selectable);
+
+        let theme = crate::theme::app_theme();
+        let style = crate::theme::body_text(&theme);
+        assert_eq!(style.color, None);
+        assert_eq!(style.selection, Some(crate::tokens::TOKENS.selection));
     }
 }

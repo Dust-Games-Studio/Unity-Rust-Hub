@@ -367,7 +367,7 @@ fn input_style(
         } else {
             palette.text
         },
-        selection: alpha(palette.text, 0.25),
+        selection: TOKENS.selection,
     }
 }
 
@@ -518,11 +518,20 @@ pub fn divider(_theme: &Theme) -> rule::Style {
 // ---------------------------------------------------------------------------
 // Text
 
+/// Default body-text style: inherits the surrounding text color and applies
+/// the themed selection tint when selected.
+pub fn body_text(_theme: &Theme) -> text::Style {
+    text::Style {
+        color: None,
+        selection: Some(TOKENS.selection),
+    }
+}
+
 pub fn primary_text(_theme: &Theme) -> text::Style {
     let palette = &TOKENS.palette;
     text::Style {
         color: Some(palette.text),
-        selection: Some(alpha(palette.text, 0.25)),
+        selection: Some(TOKENS.selection),
     }
 }
 
@@ -530,7 +539,7 @@ pub fn muted_text(_theme: &Theme) -> text::Style {
     let palette = &TOKENS.palette;
     text::Style {
         color: Some(palette.muted),
-        selection: Some(alpha(palette.text, 0.25)),
+        selection: Some(TOKENS.selection),
     }
 }
 
@@ -538,7 +547,7 @@ pub fn faint_text(_theme: &Theme) -> text::Style {
     let palette = &TOKENS.palette;
     text::Style {
         color: Some(palette.faint),
-        selection: Some(alpha(palette.text, 0.25)),
+        selection: Some(TOKENS.selection),
     }
 }
 
@@ -546,7 +555,7 @@ pub fn success_text(_theme: &Theme) -> text::Style {
     let palette = &TOKENS.palette;
     text::Style {
         color: Some(palette.success),
-        selection: Some(alpha(palette.text, 0.25)),
+        selection: Some(TOKENS.selection),
     }
 }
 
@@ -554,7 +563,7 @@ pub fn danger_text(_theme: &Theme) -> text::Style {
     let palette = &TOKENS.palette;
     text::Style {
         color: Some(palette.danger),
-        selection: Some(alpha(palette.text, 0.25)),
+        selection: Some(TOKENS.selection),
     }
 }
 
@@ -562,16 +571,50 @@ pub fn warning_text(_theme: &Theme) -> text::Style {
     let palette = &TOKENS.palette;
     text::Style {
         color: Some(palette.warning),
-        selection: Some(alpha(palette.text, 0.25)),
+        selection: Some(TOKENS.selection),
     }
 }
 
 pub fn tone_text(tone: Tone) -> impl Fn(&Theme) -> text::Style {
-    move |_theme| {
-        let palette = &TOKENS.palette;
-        text::Style {
-            color: Some(tone_color(tone)),
-            selection: Some(alpha(palette.text, 0.25)),
+    move |_theme| text::Style {
+        color: Some(tone_color(tone)),
+        selection: Some(TOKENS.selection),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_token_is_text_at_quarter_opacity() {
+        assert_eq!(TOKENS.selection, alpha(TOKENS.palette.text, 0.25));
+    }
+
+    #[test]
+    fn every_text_style_uses_the_selection_token() {
+        let theme = app_theme();
+        assert_eq!(
+            body_text(&theme),
+            text::Style {
+                color: None,
+                selection: Some(TOKENS.selection),
+            }
+        );
+        for style in [
+            primary_text(&theme),
+            muted_text(&theme),
+            faint_text(&theme),
+            success_text(&theme),
+            danger_text(&theme),
+            warning_text(&theme),
+            tone_text(Tone::Danger)(&theme),
+        ] {
+            assert_eq!(style.selection, Some(TOKENS.selection));
         }
+        assert_eq!(
+            text_input(&theme, widget::text_input::Status::Active).selection,
+            TOKENS.selection
+        );
     }
 }

@@ -30,7 +30,9 @@ chips, icons), never for large fills.
 | `palette.highlight` | `#bcaeea` | Highlight/pipeline |
 
 Other surfaces: `sidebar_background` (`#1a1c1f`), `backdrop` (dialog screen,
-`#16181a`), and `hover` / `pressed` (white washes for ghost and nav controls).
+`#16181a`), `hover` / `pressed` (white washes for ghost and nav controls), and
+`selection` (`palette.text` at 25% alpha, shared by selectable body text and text
+inputs).
 
 ## Semantic tones
 

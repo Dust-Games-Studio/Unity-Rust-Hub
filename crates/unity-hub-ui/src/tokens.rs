@@ -32,6 +32,9 @@ pub struct Tokens {
     pub backdrop: Color,
     pub hover: Color,
     pub pressed: Color,
+    /// Selection tint shared by selectable body text and text inputs
+    /// (`palette.text` at 25% alpha).
+    pub selection: Color,
 }
 
 // Clean graphite: grey surfaces one step apart, hairline borders, and white as
@@ -61,6 +64,7 @@ pub const TOKENS: Tokens = Tokens {
     backdrop: Color::from_rgb8(0x16, 0x18, 0x1a),
     hover: Color::from_rgba8(0xff, 0xff, 0xff, 0.05),
     pressed: Color::from_rgba8(0xff, 0xff, 0xff, 0.09),
+    selection: Color::from_rgba8(0xf1, 0xf2, 0xf3, 0.25),
 };
 
 pub mod spacing {

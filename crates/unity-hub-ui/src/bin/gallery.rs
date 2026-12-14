@@ -151,9 +151,7 @@ impl Gallery {
 
         let controls = container(
             row![
-                iced::widget::text("Design gallery")
-                    .size(16)
-                    .font(unity_hub_ui::fonts::regular()),
+                unity_hub_ui::ui::text("Design gallery").size(16),
                 space().width(Fill),
                 pick_list(Some(current), names, |name: &&str| (*name).to_string())
                     .on_select(Message::Select)

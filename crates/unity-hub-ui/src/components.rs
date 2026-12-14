@@ -448,10 +448,10 @@ pub fn mono<'a>(value: impl IntoFragment<'a>) -> Element<'a, UiAction> {
         .boxed()
 }
 
-/// A read-only command block with its exact text and a copy action.
+/// A read-only command block with its exact selectable text and a copy action.
 ///
-/// iced's `text` widget is not selectable, so a command the user may need to
-/// run elsewhere gets an explicit copy path instead.
+/// The text can be selected like any other body text; the Copy button stays as
+/// the one-click path for a command the user may need to run elsewhere.
 pub fn command_block<'a>(command: &'a str) -> Element<'a, UiAction> {
     container(
         row![
