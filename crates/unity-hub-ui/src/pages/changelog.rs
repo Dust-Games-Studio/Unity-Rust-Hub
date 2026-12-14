@@ -1,5 +1,6 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, pick_list, row, space};
-use iced::{Center, Element, Fill};
+use iced::{Center, Element, Fill, Length};
 
 use unity_hub_model::{
     ChangelogDataVm, ChangelogEntryVm, ChangelogSectionVm, ChangelogVm, DocsScopeVm, EntryDocsVm,
@@ -22,10 +23,11 @@ const MAX_SECTION_ENTRIES: usize = 250;
 pub fn view(vm: &ChangelogVm) -> Element<'_, UiAction> {
     let controls = row![
         pick_list(
-            vm.versions.clone(),
-            vm.selected_target.clone(),
-            UiAction::ChangelogTargetChanged,
+            vm.selected_target.as_ref(),
+            vm.versions.as_slice(),
+            |version: &String| version.clone(),
         )
+        .on_select(UiAction::ChangelogTargetChanged)
         .text_size(ui::font_size(font::BODY))
         .padding(PICK_LIST_PADDING)
         .handle(icons::pick_list_handle(font::ICON_SMALL))
@@ -44,18 +46,19 @@ pub fn view(vm: &ChangelogVm) -> Element<'_, UiAction> {
         .on_press(UiAction::LoadChangelog),
     ]
     .spacing(8)
-    .align_y(Center);
+    .align_y(Center)
+    .boxed();
 
     column![
         page_header(
             "Changelog",
             "Release notes from the installed CLI, with docs links and a filter for the commands, flags and error codes this app uses.",
-            Some(controls.into()),
+            Some(controls),
         ),
         changelog_body(vm),
     ]
     .spacing(spacing::SECTION)
-    .into()
+    .boxed()
 }
 
 fn entries_of(data: &ChangelogDataVm, kind: SectionKind) -> usize {
@@ -155,7 +158,7 @@ fn changelog_body(vm: &ChangelogVm) -> Element<'_, UiAction> {
             ]
             .spacing(3)
         };
-        body = body.push(notice(Tone::Info, icons::INFO, empty));
+        body = body.push(notice(Tone::Info, icons::INFO, empty.boxed()));
     } else {
         // Sections sit two per row.
         for pair in sections.chunks(2) {
@@ -163,12 +166,16 @@ fn changelog_body(vm: &ChangelogVm) -> Element<'_, UiAction> {
                 .spacing(spacing::SECTION)
                 .align_y(iced::Alignment::Start);
             for section in pair {
-                line = line.push(container(section_card(section, vm.app_impact_only)).width(Fill));
+                line = line.push(
+                    container(section_card(section, vm.app_impact_only))
+                        .width(Fill)
+                        .boxed(),
+                );
             }
             if pair.len() == 1 {
-                line = line.push(space().width(Fill));
+                line = line.push(space().width(Fill).boxed());
             }
-            body = body.push(line);
+            body = body.push(line.boxed());
         }
     }
 
@@ -186,7 +193,8 @@ fn changelog_body(vm: &ChangelogVm) -> Element<'_, UiAction> {
             hint("Provider: unity-changelog"),
         ]
         .spacing(8)
-        .align_y(Center),
+        .align_y(Center)
+        .boxed(),
     );
 
     if vm.show_raw {
@@ -201,7 +209,7 @@ fn changelog_body(vm: &ChangelogVm) -> Element<'_, UiAction> {
                     .style(theme::muted_text),
             )
             .height(320)
-            .into()
+            .boxed()
         } else if vm.raw.is_loading() {
             loading("Loading raw Markdown…")
         } else {
@@ -212,11 +220,12 @@ fn changelog_body(vm: &ChangelogVm) -> Element<'_, UiAction> {
             container(raw)
                 .padding([14.0, 16.0])
                 .width(Fill)
-                .style(theme::inset),
+                .style(theme::inset)
+                .boxed(),
         );
     }
 
-    body.into()
+    body.boxed()
 }
 
 fn filter_bar<'a>(vm: &'a ChangelogVm, data: &'a ChangelogDataVm) -> Element<'a, UiAction> {
@@ -229,10 +238,11 @@ fn filter_bar<'a>(vm: &'a ChangelogVm, data: &'a ChangelogDataVm) -> Element<'a,
         space().width(Fill),
         hint("Docs scope"),
         pick_list(
-            DocsScopeVm::ALL.to_vec(),
             Some(vm.docs_scope),
-            UiAction::ChangelogDocsScopeChanged,
+            DocsScopeVm::ALL.as_slice(),
+            |scope: &DocsScopeVm| scope.to_string(),
         )
+        .on_select(UiAction::ChangelogDocsScopeChanged)
         .text_size(ui::font_size(font::BODY))
         .padding(PICK_LIST_PADDING)
         .handle(icons::pick_list_handle(font::ICON_SMALL))
@@ -247,7 +257,8 @@ fn filter_bar<'a>(vm: &'a ChangelogVm, data: &'a ChangelogDataVm) -> Element<'a,
         controls = controls.push(
             text_input("Package name", &vm.docs_package)
                 .on_input(UiAction::ChangelogDocsPackageChanged)
-                .width(220),
+                .width(220)
+                .boxed(),
         );
     }
 
@@ -259,7 +270,7 @@ fn filter_bar<'a>(vm: &'a ChangelogVm, data: &'a ChangelogDataVm) -> Element<'a,
         .padding([12.0, 14.0])
         .width(Fill)
         .style(theme::raised)
-        .into()
+        .boxed()
 }
 
 fn breaking_changes(data: &ChangelogDataVm) -> Element<'_, UiAction> {
@@ -275,7 +286,8 @@ fn breaking_changes(data: &ChangelogDataVm) -> Element<'_, UiAction> {
                     .size(font::BODY)
                     .style(theme::muted_text),
             ]
-            .spacing(3),
+            .spacing(3)
+            .boxed(),
         );
     }
 
@@ -311,7 +323,7 @@ fn breaking_changes(data: &ChangelogDataVm) -> Element<'_, UiAction> {
                 .padding(16)
                 .width(Fill)
                 .style(theme::raised)
-                .into()
+                .boxed()
             })
             .collect::<Vec<Element<'_, UiAction>>>(),
     )
@@ -327,9 +339,10 @@ fn breaking_changes(data: &ChangelogDataVm) -> Element<'_, UiAction> {
             ]
             .spacing(10)
             .align_y(Center),
-            container(scroll(items)).max_height(340),
+            container(scroll(items.boxed())).height(Length::Fit.max(340.0)),
         ]
-        .spacing(16),
+        .spacing(16)
+        .boxed(),
     )
 }
 
@@ -359,7 +372,7 @@ fn section_card(section: &ChangelogSectionVm, app_impact_only: bool) -> Element<
     card_with(
         section.title.as_str(),
         hint(visible.len().to_string()),
-        entries.into(),
+        entries.boxed(),
     )
 }
 
@@ -379,7 +392,7 @@ fn entry_row<'a>(entry: &'a ChangelogEntryVm, tone: Tone) -> Element<'a, UiActio
     row![container(status_dot(tone)).padding([7.0, 0.0]), content,]
         .spacing(12)
         .align_y(iced::Alignment::Start)
-        .into()
+        .boxed()
 }
 
 fn docs_line<'a>(docs: &'a EntryDocsVm) -> Option<Element<'a, UiAction>> {
@@ -397,7 +410,7 @@ fn docs_line<'a>(docs: &'a EntryDocsVm) -> Option<Element<'a, UiAction>> {
             ]
             .spacing(8)
             .align_y(Center)
-            .into(),
+            .boxed(),
         ),
         EntryDocsVm::Loading { topic } => Some(loading(format!("Finding docs for `{topic}`…"))),
         EntryDocsVm::Ready { topic, url, search } => {
@@ -414,7 +427,7 @@ fn docs_line<'a>(docs: &'a EntryDocsVm) -> Option<Element<'a, UiAction>> {
                 badge(topic.clone(), Tone::Neutral)
             });
             line = line.push(hint(url.as_str()));
-            Some(line.into())
+            Some(line.boxed())
         }
         EntryDocsVm::Missing { topic } => Some(hint(format!("No docs page found for `{topic}`."))),
         EntryDocsVm::Failed { message, .. } => Some(hint(format!("Docs: {message}"))),
