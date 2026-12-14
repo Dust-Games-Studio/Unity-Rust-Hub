@@ -1,5 +1,6 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, row, space};
-use iced::{Center, Element, Fill, FillPortion};
+use iced::{Center, Element, Fill, FillPortion, Length};
 
 use unity_hub_model::{
     EditorRowVm, EditorsVm, InstallAdvancedVm, InstallEditorVm, LoadState, ModuleOptionVm,
@@ -34,7 +35,7 @@ pub fn view(vm: &EditorsVm) -> Element<'_, UiAction> {
         .align_y(iced::Alignment::Start),
     ]
     .spacing(spacing::SECTION)
-    .into()
+    .boxed()
 }
 
 fn editor_row(editor: &EditorRowVm) -> Element<'_, UiAction> {
@@ -52,19 +53,20 @@ fn editor_row(editor: &EditorRowVm) -> Element<'_, UiAction> {
                     .style(theme::muted_text),
             ]
             .spacing(6)
-            .align_y(Center),
+            .align_y(Center)
+            .boxed(),
         );
     }
 
     let modules: Element<'_, UiAction> = if editor.modules.is_empty() {
         hint("No modules reported")
     } else {
-        row(module_badges(&editor.modules)).spacing(6).into()
+        row(module_badges(&editor.modules)).spacing(6).boxed()
     };
 
     list_row(
         row![
-            cell(version, FillPortion(3)),
+            cell(version.boxed(), FillPortion(3)),
             cell(
                 mono(if editor.architecture.trim().is_empty() {
                     "host default"
@@ -91,12 +93,14 @@ fn editor_row(editor: &EditorRowVm) -> Element<'_, UiAction> {
                     default_button(editor),
                 ]
                 .spacing(8)
-                .align_y(Center),
+                .align_y(Center)
+                .boxed(),
                 FillPortion(4),
             ),
         ]
         .spacing(16)
-        .align_y(Center),
+        .align_y(Center)
+        .boxed(),
     )
 }
 
@@ -133,7 +137,7 @@ fn default_button(editor: &EditorRowVm) -> Element<'_, UiAction> {
         button("Clear default", ButtonKind::Ghost)
             .on_press(UiAction::ClearDefaultEditor)
             .padding(components::COMPACT)
-            .into()
+            .boxed()
     } else {
         button("Set default", ButtonKind::Secondary)
             .on_press(UiAction::SetDefaultEditor(
@@ -141,13 +145,13 @@ fn default_button(editor: &EditorRowVm) -> Element<'_, UiAction> {
                 editor.architecture.clone(),
             ))
             .padding(components::COMPACT)
-            .into()
+            .boxed()
     }
 }
 
 fn installed_card(installed: &LoadState<Vec<EditorRowVm>>) -> Element<'_, UiAction> {
     let body: Element<'_, UiAction> = if let Some(error) = installed.error() {
-        container(error_text(error)).padding([20.0, 0.0]).into()
+        container(error_text(error)).padding([20.0, 0.0]).boxed()
     } else if let Some(editors) = installed.data() {
         if editors.is_empty() {
             empty(
@@ -163,25 +167,26 @@ fn installed_card(installed: &LoadState<Vec<EditorRowVm>>) -> Element<'_, UiActi
                     cell(caption("Actions"), FillPortion(4)),
                 ]
                 .spacing(16)
-                .align_y(Center),
+                .align_y(Center)
+                .boxed(),
             );
             let mut rows = vec![header];
             rows.extend(editors.iter().map(editor_row));
-            divided(rows).into()
+            divided(rows).boxed()
         }
     } else if installed.is_loading() {
         container(loading("Reading installed Editors…"))
             .padding([20.0, 0.0])
-            .into()
+            .boxed()
     } else {
-        space().height(0).into()
+        space().height(0).boxed()
     };
 
     container(body)
         .padding([4.0, spacing::CARD])
         .width(Fill)
         .style(theme::card)
-        .into()
+        .boxed()
 }
 
 /// Maintenance entry point. The scan is report-only; the destructive actions
@@ -223,7 +228,7 @@ fn prune_card(prune: &LoadState<PruneReportVm>) -> Element<'_, UiAction> {
             .align_y(Center),
         ]
         .spacing(12)
-        .into(),
+        .boxed(),
     )
 }
 
@@ -249,12 +254,12 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
             column![
                 field_label("Editor version"),
                 row![
+                    icon(icons::SEARCH, font::ICON_SMALL).style(theme::faint_text),
                     text_input(
                         "lts, latest, 6000.3, or an exact version",
                         &install.version_input
                     )
                     .on_input(UiAction::InstallVersionChanged)
-                    .icon(icons::input_icon(icons::SEARCH, font::ICON_SMALL))
                     .width(Fill),
                     button("Load modules", ButtonKind::Secondary).on_press(UiAction::LoadModules),
                 ]
@@ -273,7 +278,8 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
             .width(FillPortion(2)),
         ]
         .spacing(16)
-        .align_y(iced::Alignment::Start),
+        .align_y(iced::Alignment::Start)
+        .boxed(),
     );
 
     if let Some(warning) = &install.second_build_warning {
@@ -304,7 +310,8 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
                     .on_press(UiAction::SelectAllModules(false))
                     .padding([6.0, 12.0]),
             ]
-            .align_y(Center),
+            .align_y(Center)
+            .boxed(),
         );
 
         let list = divided(
@@ -314,15 +321,16 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
                     container(module_checkbox(module))
                         .padding([13.0, 16.0])
                         .width(Fill)
-                        .into()
+                        .boxed()
                 })
                 .collect(),
         );
 
         body = body.push(
-            container(container(scroll(list)).max_height(240))
+            container(container(scroll(list.boxed())).height(Length::Fill.max(240.0)))
                 .width(Fill)
-                .style(theme::outline),
+                .style(theme::outline)
+                .boxed(),
         );
     } else if install.modules.is_loading() {
         body = body.push(loading("Loading module catalog…"));
@@ -344,15 +352,19 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
                     "Headless builds are Linux-only and version-dependent: the CLI reports INSTALL_HEADLESS_UNAVAILABLE when a version has none. Modules it cannot use, such as iOS, are skipped.",
                 ),
             ]
-            .spacing(6),
+            .spacing(6)
+            .boxed(),
         );
     }
 
-    body = body.push(checkbox(
-        "Accept the module license agreements for this install (--accept-eula)",
-        install.accept_eula,
-        UiAction::AcceptEulaToggled,
-    ));
+    body = body.push(
+        checkbox(
+            "Accept the module license agreements for this install (--accept-eula)",
+            install.accept_eula,
+            UiAction::AcceptEulaToggled,
+        )
+        .boxed(),
+    );
 
     body = body.push(install_advanced(&install.advanced));
 
@@ -379,7 +391,8 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
                     .on_press_maybe(resume.can_resume.then_some(UiAction::ResumeInstallEditor)),
             ]
             .spacing(12)
-            .align_y(Center),
+            .align_y(Center)
+            .boxed(),
         ));
     }
 
@@ -414,7 +427,8 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
             )
             .padding([14.0, 16.0])
             .width(Fill)
-            .style(theme::raised),
+            .style(theme::raised)
+            .boxed(),
         );
     } else if let Some(note) = &install.preview_note {
         body = body.push(hint(note.as_str()));
@@ -423,7 +437,7 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
     let preview_status: Element<'_, UiAction> = if install.preview_loading {
         loading("Preparing preview…")
     } else {
-        space().width(0).into()
+        space().width(0).boxed()
     };
 
     body = body.push(components::divider());
@@ -438,10 +452,11 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
             preview_status,
         ]
         .spacing(8)
-        .align_y(Center),
+        .align_y(Center)
+        .boxed(),
     );
 
-    card("Install a new Editor", body.into())
+    card("Install a new Editor", body.boxed())
 }
 
 fn install_advanced(advanced: &InstallAdvancedVm) -> Element<'_, UiAction> {
@@ -488,7 +503,7 @@ fn install_advanced(advanced: &InstallAdvancedVm) -> Element<'_, UiAction> {
             first_row = first_row.push(hint("No Editor is installed or registered."));
         }
 
-        body = body.push(first_row);
+        body = body.push(first_row.boxed());
         body = body.push(
             row![
                 checkbox(
@@ -504,7 +519,8 @@ fn install_advanced(advanced: &InstallAdvancedVm) -> Element<'_, UiAction> {
                 )
                 .width(Fill),
             ]
-            .spacing(16),
+            .spacing(16)
+            .boxed(),
         );
 
         let mut timeout_column = column![
@@ -538,7 +554,8 @@ fn install_advanced(advanced: &InstallAdvancedVm) -> Element<'_, UiAction> {
                 container(timeout_column).width(Fill),
                 container(retries_column).width(Fill)
             ]
-            .spacing(16),
+            .spacing(16)
+            .boxed(),
         );
 
         if let Some(note) = &advanced.conflict_note {
@@ -556,7 +573,7 @@ fn install_advanced(advanced: &InstallAdvancedVm) -> Element<'_, UiAction> {
         .padding([14.0, 16.0])
         .width(Fill)
         .style(theme::outline)
-        .into()
+        .boxed()
 }
 
 fn module_checkbox(module: &ModuleOptionVm) -> Element<'static, UiAction> {
@@ -565,7 +582,7 @@ fn module_checkbox(module: &ModuleOptionVm) -> Element<'static, UiAction> {
         UiAction::ToggleModule(id.clone(), value)
     })
     .width(Fill)
-    .into()
+    .boxed()
 }
 
 fn release_row(release: &ReleaseRowVm) -> Element<'_, UiAction> {
@@ -576,7 +593,7 @@ fn release_row(release: &ReleaseRowVm) -> Element<'_, UiAction> {
         ]
         .spacing(5)
         .align_y(Center)
-        .into()
+        .boxed()
     } else {
         button("Use", ButtonKind::Secondary)
             .on_press(UiAction::UseRelease(
@@ -584,7 +601,7 @@ fn release_row(release: &ReleaseRowVm) -> Element<'_, UiAction> {
                 release.architecture.clone(),
             ))
             .padding([6.0, 14.0])
-            .into()
+            .boxed()
     };
 
     let version = {
@@ -597,7 +614,8 @@ fn release_row(release: &ReleaseRowVm) -> Element<'_, UiAction> {
                 text(release.architecture.as_str())
                     .size(font::SMALL)
                     .font(fonts::mono())
-                    .style(theme::muted_text),
+                    .style(theme::muted_text)
+                    .boxed(),
             );
         }
         value.width(Fill)
@@ -610,7 +628,8 @@ fn release_row(release: &ReleaseRowVm) -> Element<'_, UiAction> {
             container(action).width(84).align_right(84),
         ]
         .spacing(12)
-        .align_y(Center),
+        .align_y(Center)
+        .boxed(),
     )
 }
 
@@ -621,17 +640,18 @@ fn releases_card(releases: &LoadState<Vec<ReleaseRowVm>>) -> Element<'_, UiActio
         if releases.is_empty() {
             empty("No releases returned", "Check network or proxy settings.")
         } else {
-            divided(releases.iter().take(14).map(release_row).collect()).into()
+            divided(releases.iter().take(14).map(release_row).collect()).boxed()
         }
     } else if releases.is_loading() {
         loading("Fetching releases…")
     } else {
-        space().height(0).into()
+        space().height(0).boxed()
     };
 
     surface(
         column![components::card_title("Available releases"), body]
             .spacing(4)
-            .width(Fill),
+            .width(Fill)
+            .boxed(),
     )
 }
