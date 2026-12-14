@@ -1,3 +1,4 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, row, space};
 use iced::{Center, Element, Fill, Length};
 
@@ -59,7 +60,7 @@ pub fn view(vm: &ProjectsVm) -> Element<'_, UiAction> {
         page_header(
             "Projects",
             "Every project in the Hub registry, with a guarded upgrade path.",
-            Some(actions.into()),
+            Some(actions.boxed()),
         ),
         row![
             search_input(
@@ -79,7 +80,7 @@ pub fn view(vm: &ProjectsVm) -> Element<'_, UiAction> {
         projects_card(vm),
     ]
     .spacing(spacing::SECTION)
-    .into()
+    .boxed()
 }
 
 fn columns<'a>(
@@ -101,12 +102,12 @@ fn columns<'a>(
     ]
     .spacing(COLUMN_SPACING)
     .align_y(Center)
-    .into()
+    .boxed()
 }
 
 fn projects_card(vm: &ProjectsVm) -> Element<'_, UiAction> {
     let body: Element<'_, UiAction> = if let Some(error) = vm.projects.error() {
-        container(error_text(error)).padding([20.0, 0.0]).into()
+        container(error_text(error)).padding([20.0, 0.0]).boxed()
     } else if let Some(projects) = vm.projects.data() {
         if vm.total_count == 0 {
             empty(
@@ -133,7 +134,7 @@ fn projects_card(vm: &ProjectsVm) -> Element<'_, UiAction> {
                     caption("Pipeline"),
                     caption("Target"),
                     caption("Modified"),
-                    space().width(0).into(),
+                    space().width(0).boxed(),
                 ));
 
                 let mut rows = vec![header];
@@ -145,27 +146,27 @@ fn projects_card(vm: &ProjectsVm) -> Element<'_, UiAction> {
 
                 let table = divided(rows).width(Length::Fixed(table_width));
                 if table_width > size.width {
-                    scroll_horizontal(table).into()
+                    scroll_horizontal(table.boxed()).boxed()
                 } else {
-                    table.into()
+                    table.boxed()
                 }
             })
             .height(Length::Shrink)
-            .into()
+            .boxed()
         }
     } else if vm.projects.is_loading() {
         container(loading("Reading projects…"))
             .padding([20.0, 0.0])
-            .into()
+            .boxed()
     } else {
-        space().height(0).into()
+        space().height(0).boxed()
     };
 
     container(body)
         .padding([0.0, spacing::CARD])
         .width(Fill)
         .style(theme::card)
-        .into()
+        .boxed()
 }
 
 fn project_row(project: &ProjectRowVm, project_width: f32) -> Element<'_, UiAction> {
@@ -201,7 +202,8 @@ fn project_row(project: &ProjectRowVm, project_width: f32) -> Element<'_, UiActi
             )
             .padding([4.0, 0.0])
             .width(Fill)
-            .clip(true),
+            .clip(true)
+            .boxed(),
         );
     }
 
@@ -237,15 +239,16 @@ fn project_row(project: &ProjectRowVm, project_width: f32) -> Element<'_, UiActi
                 text(project.architecture.as_str())
                     .size(font::SMALL)
                     .font(fonts::mono())
-                    .style(theme::muted_text),
+                    .style(theme::muted_text)
+                    .boxed(),
             );
         }
-        value.into()
+        value.boxed()
     };
 
     list_row(columns(
         project_width,
-        name.into(),
+        name.boxed(),
         editor,
         pipeline,
         target,
@@ -268,6 +271,6 @@ fn project_row(project: &ProjectRowVm, project_width: f32) -> Element<'_, UiActi
         ]
         .spacing(8)
         .align_y(Center)
-        .into(),
+        .boxed(),
     ))
 }

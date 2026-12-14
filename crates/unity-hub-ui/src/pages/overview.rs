@@ -1,5 +1,6 @@
+use iced::widget::Widget as _;
 use iced::widget::{column, container, row, space};
-use iced::{Center, Element, Fill, FillPortion};
+use iced::{Center, Element, Fill, FillPortion, Length};
 
 use unity_hub_model::{
     AccountCardVm, AuthVm, CliCardVm, CliDetailsVm, CliUpdateFlowVm, LicenseVm, LoadState,
@@ -43,7 +44,7 @@ pub fn view(vm: &OverviewVm) -> Element<'_, UiAction> {
         running_card(&vm.running),
     ]
     .spacing(spacing::SECTION)
-    .into()
+    .boxed()
 }
 
 fn count(value: Option<usize>) -> String {
@@ -125,12 +126,13 @@ fn cli_card(vm: &OverviewVm) -> Element<'_, UiAction> {
                     button("Open settings", ButtonKind::Ghost)
                         .on_press(UiAction::Navigate(unity_hub_model::Page::Settings)),
                 ]
-                .spacing(8),
+                .spacing(8)
+                .boxed(),
             );
         }
     }
 
-    card_with("Unity CLI", trailing.into(), body.into())
+    card_with("Unity CLI", trailing.boxed(), body.boxed())
 }
 
 fn cli_details(details: &CliDetailsVm) -> Element<'_, UiAction> {
@@ -155,7 +157,7 @@ fn cli_details(details: &CliDetailsVm) -> Element<'_, UiAction> {
         .spacing(24),
     ]
     .spacing(16)
-    .into()
+    .boxed()
 }
 
 fn update_badge(update: &LoadState<UpdateVm>) -> Element<'static, UiAction> {
@@ -197,7 +199,8 @@ fn update_callout(update: &UpdateVm) -> Element<'static, UiAction> {
                 .on_press(UiAction::UpdateCli),
         ]
         .spacing(12)
-        .align_y(Center),
+        .align_y(Center)
+        .boxed(),
     )
 }
 
@@ -256,7 +259,7 @@ fn update_flow(vm: &CliUpdateFlowVm) -> Element<'_, UiAction> {
         body = body.push(hint(reason.as_str()));
     }
 
-    body.into()
+    body.boxed()
 }
 
 fn changelog_state(vm: &CliUpdateFlowVm) -> Element<'_, UiAction> {
@@ -268,7 +271,7 @@ fn changelog_state(vm: &CliUpdateFlowVm) -> Element<'_, UiAction> {
         LoadState::Loading { previous } => match previous {
             Some(notes) => column![loading("Loading release notes…"), changelog_ready(notes)]
                 .spacing(10)
-                .into(),
+                .boxed(),
             None => loading("Loading target release notes…"),
         },
         LoadState::Failed { error, .. } => error_text(error),
@@ -286,7 +289,7 @@ fn changelog_ready(notes: &unity_hub_model::CliChangelogVm) -> Element<'_, UiAct
                     .line_height(1.5)
                     .style(theme::muted_text)
             ))
-            .max_height(180)
+            .height(Length::Fit.max(180.0))
             .width(Fill)
             .padding(12)
             .style(theme::inset),
@@ -294,16 +297,16 @@ fn changelog_ready(notes: &unity_hub_model::CliChangelogVm) -> Element<'_, UiAct
         .spacing(8),
     )
     .width(Fill)
-    .into()
+    .boxed()
 }
 
 fn dry_run_state(vm: &CliUpdateFlowVm) -> Element<'_, UiAction> {
     match &vm.dry_run {
-        LoadState::Idle => space().height(0).into(),
+        LoadState::Idle => space().height(0).boxed(),
         LoadState::Loading { previous } => match previous {
             Some(text) => column![loading("Previewing…"), dry_run_ready(text)]
                 .spacing(8)
-                .into(),
+                .boxed(),
             None => loading("Previewing the update…"),
         },
         LoadState::Failed { error, .. } => error_text(error),
@@ -322,7 +325,7 @@ fn dry_run_ready(preview: &str) -> Element<'_, UiAction> {
                     .line_height(1.5)
                     .style(theme::muted_text)
             ))
-            .max_height(160)
+            .height(Length::Fit.max(160.0))
             .width(Fill)
             .padding(12)
             .style(theme::inset),
@@ -330,7 +333,7 @@ fn dry_run_ready(preview: &str) -> Element<'_, UiAction> {
         .spacing(8),
     )
     .width(Fill)
-    .into()
+    .boxed()
 }
 
 fn install_callout() -> Element<'static, UiAction> {
@@ -352,7 +355,8 @@ fn install_callout() -> Element<'static, UiAction> {
                 .on_press(UiAction::OpenInstallCli),
         ]
         .spacing(14)
-        .align_y(Center),
+        .align_y(Center)
+        .boxed(),
     )
 }
 
@@ -378,7 +382,7 @@ fn avatar(name: &str) -> Element<'static, UiAction> {
         .height(44)
         .center(44)
         .style(theme::avatar)
-        .into()
+        .boxed()
 }
 
 fn account_card(account: &AccountCardVm) -> Element<'_, UiAction> {
@@ -404,7 +408,8 @@ fn account_card(account: &AccountCardVm) -> Element<'_, UiAction> {
                     .spacing(2),
                 ]
                 .spacing(12)
-                .align_y(Center),
+                .align_y(Center)
+                .boxed(),
             );
 
             if *stale {
@@ -421,7 +426,8 @@ fn account_card(account: &AccountCardVm) -> Element<'_, UiAction> {
                             .on_press(UiAction::SignIn),
                     ]
                     .spacing(10)
-                    .align_y(Center),
+                    .align_y(Center)
+                    .boxed(),
                 );
             }
         }
@@ -442,7 +448,8 @@ fn account_card(account: &AccountCardVm) -> Element<'_, UiAction> {
                         .on_press(UiAction::SignIn),
                 ]
                 .spacing(10)
-                .align_y(Center),
+                .align_y(Center)
+                .boxed(),
             );
         }
         AuthVm::Failed(error) => {
@@ -467,7 +474,8 @@ fn account_card(account: &AccountCardVm) -> Element<'_, UiAction> {
                         status_label("inactive", Tone::Danger)
                     },
                 ]
-                .align_y(Center),
+                .align_y(Center)
+                .boxed(),
             );
 
             if licenses.is_empty() {
@@ -483,14 +491,15 @@ fn account_card(account: &AccountCardVm) -> Element<'_, UiAction> {
                             badge(license.kind.clone(), Tone::Neutral),
                         ]
                         .spacing(8)
-                        .align_y(Center),
+                        .align_y(Center)
+                        .boxed(),
                     );
                 }
             }
         }
     }
 
-    card("Account", body.into())
+    card("Account", body.boxed())
 }
 
 /// The last path component, which is the project's folder name.
@@ -527,13 +536,15 @@ fn running_row(instance: &RunningEditorVm) -> Element<'_, UiAction> {
         details = details.push(
             text(format!("Waiting on dialog: {dialog}"))
                 .size(font::SMALL)
-                .style(theme::warning_text),
+                .style(theme::warning_text)
+                .boxed(),
         );
     } else if let Some(phase) = &instance.phase {
         details = details.push(
             text(format!("Phase: {phase}"))
                 .size(font::SMALL)
-                .style(theme::muted_text),
+                .style(theme::muted_text)
+                .boxed(),
         );
     }
     if let Some(version) = &instance.pipeline_version {
@@ -549,7 +560,8 @@ fn running_row(instance: &RunningEditorVm) -> Element<'_, UiAction> {
     list_row(
         row![icon_tile(glyph, tone, 40.0), details]
             .spacing(16)
-            .align_y(Center),
+            .align_y(Center)
+            .boxed(),
     )
 }
 
@@ -570,18 +582,18 @@ fn running_card(running: &LoadState<Vec<RunningEditorVm>>) -> Element<'_, UiActi
             ]
             .spacing(16)
             .align_y(Center)
-            .into()
+            .boxed()
         } else {
             column![
                 divider(),
                 divided(instances.iter().map(running_row).collect()),
             ]
-            .into()
+            .boxed()
         }
     } else if let Some(error) = running.error() {
         error_text(error)
     } else {
-        space().height(0).into()
+        space().height(0).boxed()
     };
 
     card_with("Running Editors", hint("From unity editors running"), body)
