@@ -1,8 +1,13 @@
 use std::cell::Cell;
 
+use iced::advanced::layout;
+use iced::advanced::mouse;
+use iced::advanced::renderer;
+use iced::advanced::widget::{tree, Operation, Tree, Widget};
+use iced::advanced::Shell;
 use iced::widget::text::{self, IntoFragment};
 use iced::widget::Text;
-use iced::{Element, Font, Length, Pixels, Theme};
+use iced::{Element, Event, Font, Length, Pixels, Rectangle, Size, Theme, Vector};
 
 use crate::fonts;
 
@@ -39,7 +44,11 @@ pub fn font_size(base: f32) -> f32 {
 /// `text(...).size(...)` call follows the persisted text-size setting.
 pub fn text<'a>(content: impl IntoFragment<'a>) -> ScaledText<'a> {
     ScaledText {
-        inner: Text::new(content).font(fonts::regular()),
+        inner: Text::new(content)
+            .font(fonts::regular())
+            // Body text is selectable by default; iced 0.15 added the
+            // selection model that 0.14 did not have.
+            .selectable(true),
     }
 }
 
@@ -88,11 +97,146 @@ impl<'a> ScaledText<'a> {
         self.inner = self.inner.style(style);
         self
     }
+
+    pub fn selectable(mut self, selectable: bool) -> Self {
+        self.inner = self.inner.selectable(selectable);
+        self
+    }
+}
+
+impl iced::advanced::widget::Meta for ScaledText<'_> {}
+
+// The app has one theme, so the wrapper forwards to a concrete `iced::Theme`
+// text widget. Every call is fully qualified: `Text` also has `size(Pixels)`
+// and `state` builders, and an inherent method wins over the widget one.
+impl<'a, Message, Renderer> Widget<Message, Theme, Renderer> for ScaledText<'a>
+where
+    Renderer: iced::advanced::text::Renderer,
+{
+    fn size(&self) -> Size<Length> {
+        Widget::<Message, Theme, Renderer>::size(&self.inner)
+    }
+
+    fn tag(&self) -> tree::Tag {
+        Widget::<Message, Theme, Renderer>::tag(&self.inner)
+    }
+
+    fn state(&self) -> tree::State {
+        Widget::<Message, Theme, Renderer>::state(&self.inner)
+    }
+
+    fn diff(&mut self, tree: &mut Tree) {
+        Widget::<Message, Theme, Renderer>::diff(&mut self.inner, tree);
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
+        Widget::<Message, Theme, Renderer>::layout(&mut self.inner, tree, renderer, limits);
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: layout::Layout,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        Widget::<Message, Theme, Renderer>::draw(
+            &self.inner,
+            tree,
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: layout::Layout,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        Widget::<Message, Theme, Renderer>::operate(
+            &mut self.inner,
+            tree,
+            layout,
+            viewport,
+            renderer,
+            operation,
+        );
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: layout::Layout,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        Widget::<Message, Theme, Renderer>::update(
+            &mut self.inner,
+            tree,
+            event,
+            layout,
+            cursor,
+            renderer,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: layout::Layout,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        Widget::<Message, Theme, Renderer>::mouse_interaction(
+            &self.inner,
+            tree,
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: layout::Layout,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+        window: Size,
+    ) -> Vec<iced::advanced::overlay::Element<'b, Message, Theme, Renderer>> {
+        Widget::<Message, Theme, Renderer>::overlay(
+            &mut self.inner,
+            tree,
+            layout,
+            renderer,
+            viewport,
+            translation,
+            window,
+        )
+    }
 }
 
 impl<'a, Message> From<ScaledText<'a>> for Element<'a, Message> {
     fn from(value: ScaledText<'a>) -> Self {
-        value.inner.into()
+        value.inner._boxed()
     }
 }
 

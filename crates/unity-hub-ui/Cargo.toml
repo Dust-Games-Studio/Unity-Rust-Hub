@@ -16,10 +16,11 @@ path = "src/bin/gallery.rs"
 gpu = ["iced/wgpu"]
 
 [dependencies]
-iced = { version = "0.14", default-features = false, features = [
+iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", default-features = false, features = [
+  "advanced",
   "crisp",
   "thread-pool",
-  "tiny-skia",
+  "vello-cpu",
   "wayland",
   "x11",
 ] }

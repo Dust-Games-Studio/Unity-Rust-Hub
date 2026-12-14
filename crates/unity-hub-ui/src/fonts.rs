@@ -5,21 +5,21 @@
 //! regular UI label goes through [`regular`], so one family chosen by the user
 //! covers the whole app; the weights below only vary the weight of that family.
 //!
-//! iced resolves [`Font::with_name`] against the operating system's font
-//! database (cosmic-text loads it at startup), which is what lets the setting
-//! offer installed PC fonts such as Tahoma.
+//! iced resolves a named [`iced::font::Family`] against the operating system's
+//! font database (cosmic-text loads it at startup), which is what lets the
+//! setting offer installed PC fonts such as Tahoma.
 
 use std::cell::Cell;
 
-use iced::font::Weight;
+use iced::font::{Family, Weight};
 use iced::Font;
 
 /// Shown before the settings file exists and when a saved family is empty.
 pub const DEFAULT_FAMILY: &str = "Tahoma";
 
-// `Font::with_name` needs a `'static` name, and the family changes only when
-// the user picks another one, so leaking the chosen name is bounded and keeps
-// `Font` a `Copy` value.
+// The chosen family is cached for the frame and only changes when the user
+// picks another one, so leaking it is bounded and keeps `Family` a `Copy`
+// value without re-interning the same name on every lookup.
 thread_local! {
     static FAMILY: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
@@ -53,7 +53,7 @@ pub fn family() -> &'static str {
 
 /// The app font, used for every regular label.
 pub fn regular() -> Font {
-    Font::with_name(family())
+    Font::with_family(Family::name(family()))
 }
 
 /// Slightly heavier text: buttons, captions, badges.
@@ -79,8 +79,8 @@ pub fn mono() -> Font {
 
 /// The bundled fallback family. iced uses it until the first frame sets the
 /// user's family, and it stays registered for systems without the chosen font.
-pub const SANS: Font = Font::with_name("Inter");
-pub const ICONS: Font = Font::with_name("lucide");
+pub const SANS: Font = Font::new("Inter");
+pub const ICONS: Font = Font::new("lucide");
 
 pub const ALL: [&[u8]; 4] = [
     include_bytes!("../assets/fonts/Inter-Regular.ttf"),

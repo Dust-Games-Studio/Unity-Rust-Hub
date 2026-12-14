@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 
 use iced::border::Radius;
-use iced::theme::Palette;
+use iced::theme::palette::Seed;
 use iced::widget::{self as widget, button, container, overlay, rule, text};
 use iced::{Background, Border, Color, Shadow, Theme};
 
@@ -53,7 +53,7 @@ pub fn app_theme() -> Theme {
             let palette = &TOKENS.palette;
             Theme::custom(
                 "Unity Rust Hub",
-                Palette {
+                Seed {
                     background: palette.background,
                     text: palette.text,
                     primary: palette.accent,
@@ -361,7 +361,6 @@ fn input_style(
     widget::text_input::Style {
         background: Background::Color(background),
         border: border(border_color, 1.0, corner),
-        icon: palette.faint,
         placeholder: palette.faint,
         value: if matches!(status, widget::text_input::Status::Disabled) {
             palette.faint
@@ -400,6 +399,7 @@ pub fn pick_list(_theme: &Theme, status: widget::pick_list::Status) -> widget::p
         widget::pick_list::Status::Active => palette.border_strong,
         widget::pick_list::Status::Hovered => Color::from_rgb8(0x55, 0x5a, 0x61),
         widget::pick_list::Status::Opened { .. } => palette.muted,
+        widget::pick_list::Status::Disabled => palette.faint,
     };
 
     widget::pick_list::Style {
@@ -515,41 +515,48 @@ pub fn divider(_theme: &Theme) -> rule::Style {
 pub fn primary_text(_theme: &Theme) -> text::Style {
     text::Style {
         color: Some(TOKENS.palette.text),
+        selection: None,
     }
 }
 
 pub fn muted_text(_theme: &Theme) -> text::Style {
     text::Style {
         color: Some(TOKENS.palette.muted),
+        selection: None,
     }
 }
 
 pub fn faint_text(_theme: &Theme) -> text::Style {
     text::Style {
         color: Some(TOKENS.palette.faint),
+        selection: None,
     }
 }
 
 pub fn success_text(_theme: &Theme) -> text::Style {
     text::Style {
         color: Some(TOKENS.palette.success),
+        selection: None,
     }
 }
 
 pub fn danger_text(_theme: &Theme) -> text::Style {
     text::Style {
         color: Some(TOKENS.palette.danger),
+        selection: None,
     }
 }
 
 pub fn warning_text(_theme: &Theme) -> text::Style {
     text::Style {
         color: Some(TOKENS.palette.warning),
+        selection: None,
     }
 }
 
 pub fn tone_text(tone: Tone) -> impl Fn(&Theme) -> text::Style {
     move |_theme| text::Style {
         color: Some(tone_color(tone)),
+        selection: None,
     }
 }

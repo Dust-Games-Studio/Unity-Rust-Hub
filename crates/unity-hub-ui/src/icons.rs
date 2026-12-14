@@ -65,23 +65,12 @@ pub fn icon<'a>(glyph: char, size: f32) -> ScaledText<'a> {
         .shaping(text::Shaping::Basic)
 }
 
-/// The same glyph for widgets that take an `Icon` (text input, pick list).
-pub fn input_icon(glyph: char, size: f32) -> iced::widget::text_input::Icon<iced::Font> {
-    iced::widget::text_input::Icon {
-        font: fonts::ICONS,
-        code_point: glyph,
-        size: Some(ui::font_size(size).into()),
-        spacing: 8.0,
-        side: iced::widget::text_input::Side::Left,
-    }
-}
-
-pub fn pick_list_handle(size: f32) -> iced::widget::pick_list::Handle<iced::Font> {
+pub fn pick_list_handle(size: f32) -> iced::widget::pick_list::Handle {
     iced::widget::pick_list::Handle::Static(iced::widget::pick_list::Icon {
         font: fonts::ICONS,
         code_point: CHEVRON_DOWN,
         size: Some(ui::font_size(size).into()),
-        line_height: text::LineHeight::Relative(1.0),
+        line_height: Some(text::LineHeight::Relative(1.0)),
         shaping: text::Shaping::Basic,
     })
 }

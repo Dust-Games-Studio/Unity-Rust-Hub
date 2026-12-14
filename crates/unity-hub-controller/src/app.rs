@@ -3795,7 +3795,7 @@ impl App {
                     "Notification",
                     "Copied to the clipboard.",
                 );
-                iced::clipboard::write(text)
+                iced::clipboard::write(text).discard()
             }
             Message::OpenFolder(path) => {
                 if let Err(error) = open_folder(&path) {
@@ -4102,7 +4102,7 @@ impl App {
             ErrorActionKind::ShowCommand => match action.command {
                 Some(command) => {
                     self.notice = Some(Notice::success("Command copied to the clipboard."));
-                    iced::clipboard::write(command)
+                    iced::clipboard::write(command).discard()
                 }
                 None => {
                     self.notice = Some(Notice::error(
