@@ -327,7 +327,7 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
         );
 
         body = body.push(
-            container(container(scroll(list.boxed())).height(Length::Fill.max(240.0)))
+            container(container(scroll(list.boxed())).height(Length::Fit.max(240.0)))
                 .width(Fill)
                 .style(theme::outline)
                 .boxed(),
