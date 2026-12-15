@@ -465,10 +465,10 @@ unity <command> --format json --no-pager --no-banner --non-interactive
 Long operations use `--format ndjson` and are streamed by `JobManager` into the active
 job card. A running job's log follows new output while it is at the bottom; scrolling
 up suspends following and returning to the bottom resumes it. A finished, failed, or
-cancelled job leaves the current scroll position alone. `projects upgrade` is run **without** `--wait` so the job ends when the
-upgrade does, not when the Editor is closed. Diagnostics reads are `unity doctor`,
-`unity env`, and `unity diagnose <topic>` (the diagnose topics ask for the plain,
-redacted report, not an envelope).
+cancelled job leaves the current scroll position alone. `projects upgrade` is run
+**without** `--wait` so the job ends when the upgrade does, not when the Editor is
+closed. Diagnostics reads are `unity doctor`, `unity env`, and `unity diagnose <topic>`
+(the diagnose topics ask for the plain, redacted report, not an envelope).
 
 On Linux, the CLI reads the stored sign-in through its resident auth broker. When that
 broker is not running, every command reads the Secret Service keyring itself, and a

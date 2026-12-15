@@ -3882,6 +3882,15 @@ mod tests {
         let job = vm.shell.job.as_ref().expect("fixture needs a job");
 
         assert_eq!(job.phase, JobPhase::Running);
-        assert!(job.logs.lines().count() >= 20);
+
+        // job_view renders the log at MONO size with line_height(1.55) inside
+        // a 160 px scrollable inset; make sure the fixture actually overflows.
+        let lines = job.logs.lines().count();
+        let line_height = crate::tokens::font::MONO * 1.55;
+        let content_height = lines as f32 * line_height;
+        assert!(
+            content_height > 160.0,
+            "fixture log is {content_height:.1} px tall ({lines} lines), not over 160 px"
+        );
     }
 }

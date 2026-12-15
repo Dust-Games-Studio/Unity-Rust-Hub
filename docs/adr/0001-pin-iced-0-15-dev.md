@@ -5,10 +5,13 @@ Status: accepted
 The UI was on iced 0.14, which lacks native text selection, auto-following
 scrollable logs, and delayed tooltips, and paints its software fallback with
 `tiny-skia`. We now track iced `0.15.0-dev` pinned to revision
-`1778a675d3183f40c2e7cc2ab3234fe03cdba734` across the workspace, with features
-`advanced`, `crisp`, `thread-pool`, `vello-cpu`, `wayland`, and `x11`.
-The default `gpu` feature still enables `wgpu`; the CPU fallback now renders
-through `vello-cpu` instead of `tiny-skia`.
+`1778a675d3183f40c2e7cc2ab3234fe03cdba734` across the workspace. The six
+features `advanced`, `crisp`, `thread-pool`, `vello-cpu`, `wayland`, and
+`x11` are unified across the workspace rather than enabled in every manifest:
+`unity-hub` omits `advanced`, and `unity-hub-controller` enables only its
+trio (`thread-pool`, `wayland`, `x11`); Cargo feature unification gives the
+final binary all six. The default `gpu` feature still enables `wgpu`; the CPU
+fallback now renders through `vello-cpu` instead of `tiny-skia`.
 
 The migration was a wide, codegen-free refactor of the visual seam: widgets are
 content-generic, `From<W> for Element` is gone, the component vocabulary boxes

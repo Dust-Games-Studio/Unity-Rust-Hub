@@ -469,6 +469,10 @@ fn log_scroll_action(scroll: Scroll, running: bool) -> Action<UiAction> {
     )
 }
 
+fn job_log_scroll(job: &JobVm, scroll: Scroll) -> Action<UiAction> {
+    log_scroll_action(scroll, job.phase == JobPhase::Running)
+}
+
 fn job_view(job: &JobVm) -> Element<'_, UiAction> {
     let (tone, glyph) = match job.phase {
         JobPhase::Succeeded => (Tone::Success, icons::CIRCLE_CHECK),
@@ -518,10 +522,10 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
     .spacing(14)
     .align_y(Center);
 
-    let mut body = column![header].spacing(16);
+    let mut details = column![header].spacing(16);
 
     if running {
-        body = body.push(
+        details = details.push(
             row![
                 iced::widget::progress_bar(0.0..=100.0, job.progress)
                     .length(Fill)
@@ -539,7 +543,7 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
     }
 
     if let Some(message) = &job.message {
-        body = body.push(
+        details = details.push(
             text(message.as_str())
                 .size(font::BODY)
                 .style(theme::muted_text)
@@ -548,41 +552,49 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
     }
 
     if let Some(error) = &job.error {
-        body = body.push(components::error_text(error));
+        details = details.push(components::error_text(error));
     }
 
-    if !job.logs.is_empty() {
-        body = body.push(
-            column![
-                row![
-                    components::caption("Log"),
-                    space().width(Fill),
-                    components::icon_button(icons::COPY, "Copy log", ButtonKind::Secondary)
-                        .on_press(UiAction::CopyText(job.logs.to_string()))
-                        .padding(components::COMPACT),
-                ]
-                .spacing(12)
-                .align_y(Center),
-                container(
-                    scroll(
-                        text(job.logs.as_ref())
-                            .size(font::MONO)
-                            .font(fonts::mono())
-                            .line_height(1.55)
-                            .style(theme::muted_text),
-                    )
-                    .id(job_log_id(job))
-                    .height(160)
-                    .on_scroll(move |scroll| log_scroll_action(scroll, running)),
-                )
-                .padding([12.0, 14.0])
-                .width(Fill)
-                .style(theme::inset),
+    // Keep the log block at a fixed child index across phases. iced diffs
+    // widget trees positionally, so conditionally adding the progress,
+    // message, or error rows before the log would shift its slot and discard
+    // the scrollable state (snapping the viewport to the top). The details
+    // column absorbs those conditional rows, and an empty placeholder keeps
+    // the log's own slot stable even before the first log line arrives.
+    let log: Element<'_, UiAction> = if job.logs.is_empty() {
+        space().height(0).boxed()
+    } else {
+        column![
+            row![
+                components::caption("Log"),
+                space().width(Fill),
+                components::icon_button(icons::COPY, "Copy log", ButtonKind::Secondary)
+                    .on_press(UiAction::CopyText(job.logs.to_string()))
+                    .padding(components::COMPACT),
             ]
-            .spacing(8)
-            .boxed(),
-        );
-    }
+            .spacing(12)
+            .align_y(Center),
+            container(
+                scroll(
+                    text(job.logs.as_ref())
+                        .size(font::MONO)
+                        .font(fonts::mono())
+                        .line_height(1.55)
+                        .style(theme::muted_text),
+                )
+                .id(job_log_id(job))
+                .height(160)
+                .on_scroll(move |scroll| job_log_scroll(job, scroll)),
+            )
+            .padding([12.0, 14.0])
+            .width(Fill)
+            .style(theme::inset),
+        ]
+        .spacing(8)
+        .boxed()
+    };
+
+    let body = column![details, log].spacing(16);
 
     container(body)
         .padding(spacing::CARD)
@@ -641,8 +653,10 @@ pub fn page_label(page: Page) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iced::advanced::widget::{tree, Tree};
     use iced::widget::scrollable::Offset;
     use iced::{Rectangle, Size};
+    use unity_hub_model::UiError;
 
     const VIEWPORT_HEIGHT: f32 = 160.0;
 
@@ -795,5 +809,123 @@ mod tests {
         // follow state survive progress and log refreshes.
         let same_job = log_job("job-1-0");
         assert_eq!(job_log_id(&first), job_log_id(&same_job));
+    }
+
+    #[test]
+    fn job_scroll_wiring_follows_only_while_the_phase_is_running() {
+        let at_bottom = || {
+            scroll(
+                Source::Content,
+                Some(viewport(500.0, 340.0)),
+                viewport(600.0, 340.0),
+            )
+        };
+
+        let running = log_job("job-wiring");
+        assert!(matches!(
+            job_log_scroll(&running, at_bottom()),
+            Action::ScrollTo(..)
+        ));
+
+        for phase in [JobPhase::Succeeded, JobPhase::Failed, JobPhase::Cancelled] {
+            let mut job = log_job("job-wiring");
+            job.phase = phase;
+            assert!(
+                matches!(job_log_scroll(&job, at_bottom()), Action::None),
+                "{phase:?} should not follow the log"
+            );
+        }
+    }
+
+    fn state_ptr(tree: &Tree) -> *const dyn std::any::Any {
+        match &tree.state {
+            tree::State::Some(state) => &**state,
+            tree::State::None => panic!("expected a stateful widget"),
+        }
+    }
+
+    #[test]
+    fn job_log_tree_slot_survives_phase_changes() {
+        // iced reconciles children positionally. Keep the log block at a
+        // stable body index and prove its scrollable tree state survives the
+        // Running -> finished/failed/cancelled transitions.
+        let running_job = log_job("job-phase");
+        let mut running_view = job_view(&running_job);
+        let mut tree = Tree::new(&running_view);
+        tree.diff(&mut running_view);
+
+        let probe = crate::components::scroll(text("probe"));
+        let scrollable_tag = Tree::new(&probe).tag;
+
+        let body = &tree.children[0];
+        assert_eq!(
+            body.children.len(),
+            2,
+            "job body keeps fixed details and log slots"
+        );
+        assert_eq!(
+            body.children[0].children.len(),
+            2,
+            "running details show the header and progress row"
+        );
+        let log = &body.children[1];
+        assert_eq!(
+            log.children.len(),
+            2,
+            "the log slot holds the header and inset container"
+        );
+        let scrollable = &log.children[1].children[0];
+        assert_eq!(scrollable.tag, scrollable_tag);
+        let saved_state = state_ptr(scrollable);
+
+        let mut succeeded = log_job("job-phase");
+        succeeded.phase = JobPhase::Succeeded;
+        succeeded.message = Some("Installed.".to_string());
+
+        let mut cancelled = log_job("job-phase");
+        cancelled.phase = JobPhase::Cancelled;
+
+        let mut failed = log_job("job-phase");
+        failed.phase = JobPhase::Failed;
+        failed.message = Some("Upgrading project…".to_string());
+        failed.error = Some(UiError {
+            code: "NETWORK_UNREACHABLE".to_string(),
+            message: "Project upgrade failed.".to_string(),
+            detail: None,
+            action: None,
+        });
+
+        for (job, detail_count) in [(succeeded, 2usize), (cancelled, 1usize), (failed, 3usize)] {
+            let mut next_view = job_view(&job);
+            tree.diff(&mut next_view);
+
+            let body = &tree.children[0];
+            assert_eq!(
+                body.children.len(),
+                2,
+                "{:?} keeps fixed details and log slots",
+                job.phase
+            );
+            assert_eq!(
+                body.children[0].children.len(),
+                detail_count,
+                "{:?} details render the expected conditional rows",
+                job.phase
+            );
+            let log = &body.children[1];
+            assert_eq!(
+                log.children.len(),
+                2,
+                "{:?} keeps the log block structure",
+                job.phase
+            );
+            let scrollable = &log.children[1].children[0];
+            assert_eq!(scrollable.tag, scrollable_tag);
+            assert!(
+                std::ptr::eq(state_ptr(scrollable), saved_state),
+                "{:?} replaced the log scrollable state",
+                job.phase
+            );
+        }
     }
 }
