@@ -14,8 +14,8 @@ use unity_hub_model::{
 use crate::components::command_block;
 use crate::components::{
     action_tooltip, badge, button, caption, checkbox, detail_column, divided, divider, error_text,
-    field_label, hint, icon_button, loading, mono, mono_wrapping, notice, scroll, text_input,
-    ButtonKind, COMPACT, PICK_LIST_PADDING,
+    field_label, hint, icon_button, icon_only, loading, mono, mono_wrapping, notice, scroll,
+    text_input, ButtonKind, COMPACT, PICK_LIST_PADDING,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -47,6 +47,15 @@ pub fn view(modal: &ModalVm) -> Element<'_, UiAction> {
         .boxed()
 }
 
+/// The round close action shared by both dialog frames.
+fn close_dialog_button() -> Element<'static, UiAction> {
+    action_tooltip(
+        icon_only(icons::X, ButtonKind::Round),
+        "Close dialog",
+        Some(UiAction::CloseModal),
+    )
+}
+
 /// Shared dialog frame: title and subtitle with a round close button, the
 /// body, and the actions right-aligned under a hairline.
 fn dialog<'a>(
@@ -69,26 +78,15 @@ fn dialog_sized<'a>(
         column![
             text(title.into())
                 .size(font::MODAL_TITLE)
-                .font(fonts::semibold()),
+                .font(fonts::semibold())
+                .style(theme::primary_text),
             text(subtitle.into())
                 .size(font::BODY_LARGE)
                 .style(theme::muted_text),
         ]
         .spacing(4)
         .width(Fill),
-        action_tooltip(
-            iced::widget::button(
-                container(icon(icons::X, font::ICON_SMALL))
-                    .width(20)
-                    .height(20)
-                    .center(20)
-                    .boxed(),
-            )
-            .padding(8)
-            .style(theme::button_round),
-            "Close dialog",
-            Some(UiAction::CloseModal),
-        ),
+        close_dialog_button(),
     ]
     .spacing(16)
     .align_y(iced::Alignment::Start);
@@ -254,12 +252,11 @@ fn tool_update_notes(notes: &LoadState<ToolNotesVm>, tool: ToolId) -> Element<'_
         }
         LoadState::Failed { error, previous } => {
             let mut body = column![error_text(error)].spacing(12).width(Fill);
-            body = body.push(
-                icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
-                    .on_press(UiAction::ReviewToolUpdate(tool))
-                    .padding(COMPACT)
-                    .boxed(),
-            );
+            body = body.push(action_tooltip(
+                icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary).padding(COMPACT),
+                "Retry release notes",
+                Some(UiAction::ReviewToolUpdate(tool)),
+            ));
             if let Some(notes) = previous {
                 body = body.push(tool_update_notes_ready(notes));
             }
@@ -442,12 +439,11 @@ fn tool_update_command(vm: &ToolUpdateModalVm) -> Element<'_, UiAction> {
         .spacing(12)
         .align_y(Center);
 
-        command_row = command_row.push(
-            icon_button(icons::COPY, "Copy command", ButtonKind::Secondary)
-                .on_press(UiAction::CopyToolUpdateCommand(vm.tool))
-                .padding(COMPACT)
-                .boxed(),
-        );
+        command_row = command_row.push(action_tooltip(
+            icon_button(icons::COPY, "Copy command", ButtonKind::Secondary).padding(COMPACT),
+            "Copy command",
+            Some(UiAction::CopyToolUpdateCommand(vm.tool)),
+        ));
 
         preview = preview.push(
             container(command_row)
@@ -1229,24 +1225,15 @@ fn dialog_frame<'a>(
 ) -> Element<'a, UiAction> {
     let header = row![
         column![
-            text(title).size(font::MODAL_TITLE).font(fonts::semibold()),
+            text(title)
+                .size(font::MODAL_TITLE)
+                .font(fonts::semibold())
+                .style(theme::primary_text),
             text(subtitle).size(font::BODY).style(theme::muted_text),
         ]
         .spacing(4)
         .width(Fill),
-        action_tooltip(
-            iced::widget::button(
-                container(icon(icons::X, font::ICON_SMALL))
-                    .width(20)
-                    .height(20)
-                    .center(20)
-                    .boxed(),
-            )
-            .padding(8)
-            .style(theme::button_round),
-            "Close dialog",
-            Some(UiAction::CloseModal),
-        ),
+        close_dialog_button(),
     ]
     .spacing(16)
     .align_y(iced::Alignment::Start);
@@ -1278,8 +1265,11 @@ fn details_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
                 value
             ))
             .width(Fill),
-        icon_button(icons::FOLDER_OPEN, "Browse", ButtonKind::Secondary)
-            .on_press(UiAction::NewProjectBrowseParent),
+        action_tooltip(
+            icon_button(icons::FOLDER_OPEN, "Browse", ButtonKind::Secondary),
+            "Browse for folder",
+            Some(UiAction::NewProjectBrowseParent),
+        ),
     ]
     .spacing(10)
     .align_y(Center);
@@ -1538,9 +1528,12 @@ fn result_step(vm: &NewProjectVm) -> Element<'_, UiAction> {
             body = body.push(
                 row![
                     mono(path.as_str()),
-                    icon_button(icons::COPY, "Copy path", ButtonKind::Ghost)
-                        .on_press(UiAction::CopyText(path.clone()))
-                        .padding(crate::components::COMPACT),
+                    action_tooltip(
+                        icon_button(icons::COPY, "Copy path", ButtonKind::Ghost)
+                            .padding(crate::components::COMPACT),
+                        "Copy path",
+                        Some(UiAction::CopyText(path.clone())),
+                    ),
                 ]
                 .spacing(8)
                 .align_y(Center)
@@ -1814,9 +1807,12 @@ fn template_authoring_modal(vm: &TemplateAuthoringVm) -> Element<'_, UiAction> {
                     .size(font::MONO)
                     .font(fonts::mono())
                     .width(Fill),
-                icon_button(icons::COPY, "Copy path", ButtonKind::Ghost)
-                    .on_press(UiAction::CopyText(result.clone()))
-                    .padding(crate::components::COMPACT),
+                action_tooltip(
+                    icon_button(icons::COPY, "Copy path", ButtonKind::Ghost)
+                        .padding(crate::components::COMPACT),
+                    "Copy path",
+                    Some(UiAction::CopyText(result.clone())),
+                ),
             ]
             .spacing(8)
             .align_y(Center)
@@ -1956,9 +1952,12 @@ fn verify_check_row(check: &VerifyCheckVm) -> Element<'_, UiAction> {
             details = details.push(
                 row![
                     mono_wrapping(command.as_str()),
-                    icon_button(icons::COPY, "Copy command", ButtonKind::Ghost)
-                        .on_press(UiAction::CopyText(command.clone()))
-                        .padding(COMPACT),
+                    action_tooltip(
+                        icon_button(icons::COPY, "Copy command", ButtonKind::Ghost)
+                            .padding(COMPACT),
+                        "Copy command",
+                        Some(UiAction::CopyText(command.clone())),
+                    ),
                 ]
                 .spacing(8)
                 .align_y(Center)

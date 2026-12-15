@@ -46,8 +46,11 @@ fn processes_card(vm: &ProcessesVm) -> Element<'_, UiAction> {
         column![
             error_text(error),
             row![
-                icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
-                    .on_press(UiAction::RefreshProcesses),
+                action_tooltip(
+                    icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary),
+                    "Retry reading running Editors",
+                    Some(UiAction::RefreshProcesses),
+                ),
                 hint("`unity status` needs the Pipeline package for live state.")
             ]
             .spacing(12)
@@ -222,18 +225,17 @@ fn process_row(instance: &ProcessRowVm, metrics_enabled: bool) -> Element<'_, Ui
                     .boxed(),
             );
     }
-    actions = actions.push(
-        icon_button(icons::COPY, "Path", ButtonKind::Ghost)
-            .on_press(UiAction::CopyText(instance.project_path.clone()))
-            .padding([2.0, 4.0])
-            .boxed(),
-    );
-    actions = actions.push(
+    actions = actions.push(action_tooltip(
+        icon_button(icons::COPY, "Path", ButtonKind::Ghost).padding([2.0, 4.0]),
+        "Copy path",
+        Some(UiAction::CopyText(instance.project_path.clone())),
+    ));
+    actions = actions.push(action_tooltip(
         icon_button(icons::FOLDER_OPEN, "Open", ButtonKind::Secondary)
-            .on_press(UiAction::OpenFolder(instance.project_path.clone()))
-            .padding(crate::components::COMPACT)
-            .boxed(),
-    );
+            .padding(crate::components::COMPACT),
+        "Open folder",
+        Some(UiAction::OpenFolder(instance.project_path.clone())),
+    ));
 
     list_row(
         row![

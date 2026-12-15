@@ -7,8 +7,9 @@ use unity_hub_model::{
 };
 
 use crate::components::{
-    badge, button, card, card_with, checkbox, divided, empty, error_text, hint, icon_button,
-    list_row, loading, mono, mono_wrapping, page_header, text_input, ButtonKind, COMPACT,
+    action_tooltip, badge, button, card, card_with, checkbox, divided, empty, error_text, hint,
+    icon_button, list_row, loading, mono, mono_wrapping, page_header, text_input, ButtonKind,
+    COMPACT,
 };
 use crate::fonts;
 use crate::icons;
@@ -17,14 +18,17 @@ use crate::tokens::{font, spacing};
 use crate::ui::text;
 
 pub fn view(vm: &SkillsVm) -> Element<'_, UiAction> {
-    let reload =
-        icon_button(icons::REFRESH, "Reload", ButtonKind::Secondary).on_press(UiAction::Refresh);
+    let reload = action_tooltip(
+        icon_button(icons::REFRESH, "Reload", ButtonKind::Secondary),
+        "Reload skills",
+        Some(UiAction::Refresh),
+    );
 
     column![
         page_header(
             "Skills",
             "The Unity agent skill, the AI clients on this machine, and the copies the CLI tracks.",
-            Some(reload.boxed()),
+            Some(reload),
         ),
         hint("Read first. Installing or refreshing writes only when you click, and every outcome is shown row by row."),
         clients_card(vm),
@@ -472,9 +476,11 @@ fn command_line<'a>(command: &'a str) -> Element<'a, UiAction> {
             crate::icons::icon(icons::TERMINAL, font::ICON_SMALL).style(theme::faint_text),
             mono_wrapping(command),
             space().width(Fill),
-            icon_button(icons::COPY, "Copy command", ButtonKind::Ghost)
-                .on_press(UiAction::CopyText(command.to_string()))
-                .padding(COMPACT),
+            action_tooltip(
+                icon_button(icons::COPY, "Copy command", ButtonKind::Ghost).padding(COMPACT),
+                "Copy command",
+                Some(UiAction::CopyText(command.to_string())),
+            ),
         ]
         .spacing(8)
         .align_y(Center),

@@ -139,7 +139,8 @@ fn cli_details(details: &CliDetailsVm) -> Element<'_, UiAction> {
     column![
         text(details.version.as_str())
             .size(font::DISPLAY)
-            .font(fonts::semibold()),
+            .font(fonts::semibold())
+            .style(theme::primary_text),
         row![
             detail_column("Platform", details.platform.as_str()),
             detail_column("Runtime", details.runtime.as_str()),

@@ -27,6 +27,8 @@ pub enum ButtonKind {
     /// Text-only pill.
     Ghost,
     Danger,
+    /// Round grey icon button used by dialog chrome.
+    Round,
 }
 
 impl ButtonKind {
@@ -38,6 +40,7 @@ impl ButtonKind {
             Self::Secondary => theme::button_secondary,
             Self::Ghost => theme::button_ghost,
             Self::Danger => theme::button_danger,
+            Self::Round => theme::button_round,
         }
     }
 }
@@ -96,14 +99,13 @@ pub fn action_tooltip<'a>(
                 text(label)
                     .size(font::SMALL)
                     .font(fonts::regular())
-                    .style(theme::primary_text)
                     .selectable(false),
             )
-            .padding([6.0, 10.0])
+            .padding([spacing::XS, spacing::SMALL])
             .style(theme::tooltip),
         )
         .delay(TOOLTIP_DELAY)
-        .gap(6.0)
+        .gap(spacing::XS)
         .boxed(),
         None => button.boxed(),
     }
@@ -122,7 +124,9 @@ pub fn segmented<'a>(options: Vec<(String, bool, UiAction)>) -> Element<'a, UiAc
                     .boxed()
             })
             .collect::<Vec<_>>())
-        .spacing(2),
+        .spacing(2)
+        .wrap()
+        .vertical_spacing(spacing::XS),
     )
     .padding(4)
     .style(theme::segmented)
@@ -234,7 +238,10 @@ pub fn page_header<'a>(
     actions: Option<Element<'a, UiAction>>,
 ) -> Element<'a, UiAction> {
     let heading = column![
-        text(title).size(font::PAGE_TITLE).font(fonts::semibold()),
+        text(title)
+            .size(font::PAGE_TITLE)
+            .font(fonts::semibold())
+            .style(theme::primary_text),
         text(subtitle)
             .size(font::BODY_LARGE)
             .style(theme::muted_text),
@@ -252,15 +259,18 @@ pub fn page_header<'a>(
 }
 
 pub fn refresh_button<'a>() -> Element<'a, UiAction> {
-    icon_button(icons::REFRESH, "Refresh", ButtonKind::Secondary)
-        .on_press(UiAction::Refresh)
-        .boxed()
+    action_tooltip(
+        icon_button(icons::REFRESH, "Refresh", ButtonKind::Secondary),
+        "Refresh",
+        Some(UiAction::Refresh),
+    )
 }
 
 pub fn card_title<'a>(title: impl IntoFragment<'a>) -> Element<'a, UiAction> {
     text(title)
         .size(font::CARD_TITLE)
         .font(fonts::semibold())
+        .style(theme::primary_text)
         .boxed()
 }
 
@@ -307,11 +317,13 @@ pub fn stat_strip<'a>(stats: Vec<(String, String, Option<Tone>)>) -> Element<'a,
             // A Fill-height rule stretches to the tallest cell.
             cells = cells.push(rule::vertical(1).style(theme::divider).boxed());
         }
-        let value = text(value).size(font::STAT).font(fonts::semibold());
-        let value = match tone {
-            Some(tone) => value.style(theme::tone_text(tone)),
-            None => value,
-        };
+        let mut value = text(value)
+            .size(font::STAT)
+            .font(fonts::semibold())
+            .style(theme::primary_text);
+        if let Some(tone) = tone {
+            value = value.style(theme::tone_text(tone));
+        }
         cells = cells.push(
             container(column![value, caption(label)].spacing(6))
                 .padding([20.0, 22.0])
@@ -496,9 +508,11 @@ pub fn command_block<'a>(command: &'a str) -> Element<'a, UiAction> {
                 .style(theme::muted_text)
                 .wrapping(Wrapping::WordOrGlyph)
                 .width(Fill),
-            icon_button(icons::COPY, "Copy command", ButtonKind::Ghost)
-                .on_press(UiAction::CopyText(command.to_string()))
-                .padding(COMPACT),
+            action_tooltip(
+                icon_button(icons::COPY, "Copy command", ButtonKind::Ghost).padding(COMPACT),
+                "Copy command",
+                Some(UiAction::CopyText(command.to_string())),
+            ),
         ]
         .spacing(10)
         .align_y(Center)

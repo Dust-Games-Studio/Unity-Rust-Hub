@@ -8,9 +8,9 @@ use unity_hub_model::{
 };
 
 use crate::components::{
-    badge, button, card_with, checkbox, empty, error_text, hint, icon_button, loading, notice,
-    page_header, scroll, stat_strip, status_dot, surface, text_input, ButtonKind, COMPACT,
-    PICK_LIST_PADDING,
+    action_tooltip, badge, button, card_with, checkbox, empty, error_text, hint, icon_button,
+    loading, notice, page_header, scroll, stat_strip, status_dot, surface, text_input, ButtonKind,
+    COMPACT, PICK_LIST_PADDING,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -98,7 +98,8 @@ fn changelog_body(vm: &ChangelogVm) -> Element<'_, UiAction> {
             column![
                 text(format!("Unity CLI {}", data.version))
                     .size(font::MODAL_TITLE)
-                    .font(fonts::semibold()),
+                    .font(fonts::semibold())
+                    .style(theme::primary_text),
                 hint(data.source_detail.as_str()),
             ]
             .spacing(3)
@@ -400,12 +401,14 @@ fn docs_line<'a>(docs: &'a EntryDocsVm) -> Option<Element<'a, UiAction>> {
         EntryDocsVm::Unavailable => None,
         EntryDocsVm::Idle { topic, scope } => Some(
             row![
-                icon_button(icons::SEARCH, "Docs", ButtonKind::Ghost)
-                    .padding(COMPACT)
-                    .on_press(UiAction::LookupChangelogDocs {
+                action_tooltip(
+                    icon_button(icons::SEARCH, "Docs", ButtonKind::Ghost).padding(COMPACT),
+                    "Look up docs",
+                    Some(UiAction::LookupChangelogDocs {
                         topic: topic.clone(),
                         scope: *scope,
                     }),
+                ),
                 hint(format!("Look up `{topic}`")),
             ]
             .spacing(8)
@@ -414,11 +417,11 @@ fn docs_line<'a>(docs: &'a EntryDocsVm) -> Option<Element<'a, UiAction>> {
         ),
         EntryDocsVm::Loading { topic } => Some(loading(format!("Finding docs for `{topic}`…"))),
         EntryDocsVm::Ready { topic, url, search } => {
-            let mut line = row![
-                icon_button(icons::EXTERNAL_LINK, "Open docs", ButtonKind::Ghost)
-                    .padding(COMPACT)
-                    .on_press(UiAction::OpenExternalUrl(url.clone())),
-            ]
+            let mut line = row![action_tooltip(
+                icon_button(icons::EXTERNAL_LINK, "Open docs", ButtonKind::Ghost).padding(COMPACT),
+                "Open docs",
+                Some(UiAction::OpenExternalUrl(url.clone())),
+            ),]
             .spacing(8)
             .align_y(Center);
             line = line.push(if *search {

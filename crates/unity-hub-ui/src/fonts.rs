@@ -15,7 +15,9 @@ use iced::font::{Family, Weight};
 use iced::Font;
 
 /// Shown before the settings file exists and when a saved family is empty.
-pub const DEFAULT_FAMILY: &str = "Tahoma";
+/// It is the bundled family so the default always has Regular, Medium, and
+/// SemiBold weights on every platform.
+pub const DEFAULT_FAMILY: &str = "Inter";
 
 // The chosen family is cached for the frame and only changes when the user
 // picks another one, so leaking it is bounded: it keeps `family()` returning a

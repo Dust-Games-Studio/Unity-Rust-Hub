@@ -210,6 +210,7 @@ fn detail_body(detail: &TemplateDetailVm) -> Element<'_, UiAction> {
             text(detail.display_name.as_str())
                 .size(font::CARD_TITLE)
                 .font(fonts::semibold())
+                .style(theme::primary_text)
                 .width(Fill),
             badge(
                 if detail.installed {

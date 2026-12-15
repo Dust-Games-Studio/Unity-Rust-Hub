@@ -196,13 +196,13 @@ update target.
   explicit confirmation. History is session-only.
 - **Settings** — explicit CLI path override with auto-detection fallback, a persisted
   text-size setting (100%, 110%, 125%, 150%), and a persisted font family chosen from the
-  fonts installed on the PC (default Tahoma).
+  fonts installed on the PC (default Inter, which is bundled with the app).
 - **Selectable text** — body text (labels, hints, notices, changelog prose, dialog
   copy, diagnostics, and command and log blocks) is selectable and copies with
   Ctrl/Cmd+C; command and log blocks keep their one-click Copy buttons as well.
-- **Delayed tooltips** — icon-only actions (copy PID/port, project favorite and remove,
-  dismiss notification and toast, close dialog) show their accessible label as a
-  delayed tooltip on hover; disabled actions are left unwrapped and show none.
+- **Delayed tooltips** — icon-only actions and compact copy, refresh, retry, and open
+  actions show their accessible label as a delayed tooltip on hover; disabled actions
+  are left unwrapped and show none.
 - **Live job logs** — a running job's log follows new output while the view is at the
   bottom; scrolling up suspends following and returning to the bottom resumes it.
   Finishing, failing, or cancelling a job leaves the current scroll position alone.

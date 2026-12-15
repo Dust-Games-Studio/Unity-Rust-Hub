@@ -8,9 +8,9 @@ use unity_hub_model::{
 };
 
 use crate::components::{
-    badge, button, caption, card_with, detail_column, detail_mono, divider, empty, error_text,
-    hint, icon_button, loading, mono, page_header, refresh_button, stat_strip, status_label,
-    ButtonKind, COMPACT,
+    action_tooltip, badge, button, caption, card_with, detail_column, detail_mono, divider, empty,
+    error_text, hint, icon_button, loading, mono, page_header, refresh_button, stat_strip,
+    status_label, ButtonKind, COMPACT,
 };
 use crate::fonts;
 use crate::icons;
@@ -197,9 +197,12 @@ fn identity_ready<'a>(tool: &'a ToolCardVm, identity: &'a ToolIdentityVm) -> Ele
 fn install_command_row<'a>(command: &'a str) -> Element<'a, UiAction> {
     row![
         container(mono(command)).width(Fill),
-        icon_button(icons::COPY, "Copy install command", ButtonKind::Secondary)
-            .on_press(UiAction::CopyText(command.to_string()))
-            .padding(COMPACT),
+        action_tooltip(
+            icon_button(icons::COPY, "Copy install command", ButtonKind::Secondary)
+                .padding(COMPACT),
+            "Copy install command",
+            Some(UiAction::CopyText(command.to_string())),
+        ),
     ]
     .spacing(12)
     .align_y(Center)
@@ -210,19 +213,21 @@ fn install_command_row<'a>(command: &'a str) -> Element<'a, UiAction> {
 /// failed probe falls back to re-reading every card rather than inventing a
 /// per-tool identity retry the page has no action for.
 fn refresh_all_button() -> Element<'static, UiAction> {
-    icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
-        .on_press(UiAction::RefreshToolchain)
-        .padding(COMPACT)
-        .boxed()
+    action_tooltip(
+        icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary).padding(COMPACT),
+        "Retry all tools",
+        Some(UiAction::RefreshToolchain),
+    )
 }
 
 /// A failed update or sign-in row re-reads only its own tool's pair; the
 /// other cards and the release-notes cache are left exactly as they are.
 fn retry_button(tool: ToolId) -> Element<'static, UiAction> {
-    icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary)
-        .on_press(UiAction::RetryToolNetwork(tool))
-        .padding(COMPACT)
-        .boxed()
+    action_tooltip(
+        icon_button(icons::REFRESH, "Retry", ButtonKind::Secondary).padding(COMPACT),
+        "Retry update check",
+        Some(UiAction::RetryToolNetwork(tool)),
+    )
 }
 
 fn update_section<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, UiAction> {
@@ -288,12 +293,12 @@ fn update_ready<'a>(
     line = line.push(space().width(Fill).boxed());
     line = line.push(review.boxed());
     if let Some(url) = &tool.release_url {
-        line = line.push(
+        line = line.push(action_tooltip(
             icon_button(icons::EXTERNAL_LINK, "Release page", ButtonKind::Secondary)
-                .on_press(UiAction::OpenExternalUrl(url.clone()))
-                .padding(COMPACT)
-                .boxed(),
-        );
+                .padding(COMPACT),
+            "Open release page",
+            Some(UiAction::OpenExternalUrl(url.clone())),
+        ));
     }
 
     line.boxed()
@@ -335,9 +340,12 @@ fn auth_ready<'a>(tool: &'a ToolCardVm, info: &'a ToolAuthInfoVm) -> Element<'a,
             row![
                 status_label("Not signed in", Tone::Neutral),
                 space().width(Fill),
-                icon_button(icons::COPY, "Copy sign-in command", ButtonKind::Secondary)
-                    .on_press(UiAction::CopyText(tool.sign_in_command.clone()))
-                    .padding(COMPACT),
+                action_tooltip(
+                    icon_button(icons::COPY, "Copy sign-in command", ButtonKind::Secondary)
+                        .padding(COMPACT),
+                    "Copy sign-in command",
+                    Some(UiAction::CopyText(tool.sign_in_command.clone())),
+                ),
             ]
             .spacing(12)
             .align_y(Center)
@@ -360,9 +368,12 @@ fn auth_ready<'a>(tool: &'a ToolCardVm, info: &'a ToolAuthInfoVm) -> Element<'a,
                 row![
                     hint(prompt),
                     space().width(Fill),
-                    icon_button(icons::COPY, "Copy sign-in command", ButtonKind::Secondary)
-                        .on_press(UiAction::CopyText(tool.sign_in_command.clone()))
-                        .padding(COMPACT),
+                    action_tooltip(
+                        icon_button(icons::COPY, "Copy sign-in command", ButtonKind::Secondary)
+                            .padding(COMPACT),
+                        "Copy sign-in command",
+                        Some(UiAction::CopyText(tool.sign_in_command.clone())),
+                    ),
                 ]
                 .spacing(12)
                 .align_y(Center)

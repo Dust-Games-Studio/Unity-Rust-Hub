@@ -201,7 +201,8 @@ fn rail(vm: &ViewModel) -> Element<'_, UiAction> {
     let mut header = row![
         text("Notifications")
             .size(font::CARD_TITLE)
-            .font(fonts::semibold()),
+            .font(fonts::semibold())
+            .style(theme::primary_text),
         space().width(Fill),
     ]
     .spacing(spacing::SMALL)
@@ -298,11 +299,12 @@ fn notification_card(notification: &NotificationVm) -> Element<'_, UiAction> {
 fn notification_actions(notification: &NotificationVm) -> Option<Element<'_, UiAction>> {
     notification.command.as_ref()?;
 
-    let mut actions = row![
+    let mut actions = row![components::action_tooltip(
         components::icon_button(icons::COPY, "Copy", ButtonKind::Secondary)
-            .on_press(UiAction::CopyNotificationCommand(notification.id))
             .padding(components::COMPACT),
-    ]
+        "Copy notification command",
+        Some(UiAction::CopyNotificationCommand(notification.id)),
+    ),]
     .spacing(spacing::SMALL)
     .align_y(Center);
 
@@ -499,16 +501,20 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
         column![
             text(job.kind.as_str())
                 .size(font::CARD_TITLE)
-                .font(fonts::semibold()),
+                .font(fonts::semibold())
+                .style(theme::primary_text),
             row![
                 text(job.command.as_str())
                     .size(font::MONO)
                     .font(fonts::mono())
                     .style(theme::faint_text)
                     .width(Fill),
-                components::icon_button(icons::COPY, "Copy", ButtonKind::Ghost)
-                    .on_press(UiAction::CopyText(job.command.clone()))
-                    .padding([2.0, 6.0]),
+                components::action_tooltip(
+                    components::icon_button(icons::COPY, "Copy", ButtonKind::Ghost)
+                        .padding([2.0, 6.0]),
+                    "Copy command",
+                    Some(UiAction::CopyText(job.command.clone())),
+                ),
             ]
             .spacing(6)
             .align_y(Center)
@@ -568,9 +574,12 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
             row![
                 components::caption("Log"),
                 space().width(Fill),
-                components::icon_button(icons::COPY, "Copy log", ButtonKind::Secondary)
-                    .on_press(UiAction::CopyText(job.logs.to_string()))
-                    .padding(components::COMPACT),
+                components::action_tooltip(
+                    components::icon_button(icons::COPY, "Copy log", ButtonKind::Secondary)
+                        .padding(components::COMPACT),
+                    "Copy log",
+                    Some(UiAction::CopyText(job.logs.to_string())),
+                ),
             ]
             .spacing(12)
             .align_y(Center),

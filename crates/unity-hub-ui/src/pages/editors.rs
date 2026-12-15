@@ -1,5 +1,5 @@
 use iced::widget::Widget as _;
-use iced::widget::{column, container, row, space};
+use iced::widget::{column, container, pick_list, row, space};
 use iced::{Center, Element, Fill, FillPortion, Length};
 
 use unity_hub_model::{
@@ -10,7 +10,7 @@ use unity_hub_model::{
 use crate::components::{
     self, badge, button, caption, card, cell, checkbox, detail_column, divided, empty, error_text,
     field_label, hint, icon_button, list_row, loading, mono, notice, page_header, refresh_button,
-    scroll, segmented, surface, text_input, ButtonKind,
+    scroll, segmented, text_input, ButtonKind, PICK_LIST_PADDING,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -27,12 +27,7 @@ pub fn view(vm: &EditorsVm) -> Element<'_, UiAction> {
         ),
         installed_card(&vm.installed),
         prune_card(&vm.prune),
-        row![
-            container(install_card(&vm.install)).width(FillPortion(3)),
-            container(releases_card(&vm.releases)).width(FillPortion(2)),
-        ]
-        .spacing(spacing::SECTION)
-        .align_y(iced::Alignment::Start),
+        install_card(&vm.install, &vm.releases),
     ]
     .spacing(spacing::SECTION)
     .boxed()
@@ -41,7 +36,8 @@ pub fn view(vm: &EditorsVm) -> Element<'_, UiAction> {
 fn editor_row(editor: &EditorRowVm) -> Element<'_, UiAction> {
     let mut version = column![text(editor.version.as_str())
         .size(font::ROW_TITLE)
-        .font(fonts::semibold())]
+        .font(fonts::semibold())
+        .style(theme::primary_text)]
     .spacing(4)
     .width(Fill);
     if editor.is_default {
@@ -232,7 +228,10 @@ fn prune_card(prune: &LoadState<PruneReportVm>) -> Element<'_, UiAction> {
     )
 }
 
-fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
+fn install_card<'a>(
+    install: &'a InstallEditorVm,
+    releases: &'a LoadState<Vec<ReleaseRowVm>>,
+) -> Element<'a, UiAction> {
     let mut body = column![].spacing(16);
 
     let architecture_picker = segmented(
@@ -279,6 +278,16 @@ fn install_card(install: &InstallEditorVm) -> Element<'_, UiAction> {
         ]
         .spacing(16)
         .align_y(iced::Alignment::Start)
+        .boxed(),
+    );
+
+    body = body.push(
+        column![
+            field_label("Available releases"),
+            release_picker(install, releases),
+        ]
+        .spacing(6)
+        .width(Fill)
         .boxed(),
     );
 
@@ -585,73 +594,55 @@ fn module_checkbox(module: &ModuleOptionVm) -> Element<'static, UiAction> {
     .boxed()
 }
 
-fn release_row(release: &ReleaseRowVm) -> Element<'_, UiAction> {
-    let action: Element<'_, UiAction> = if release.installed {
-        row![
-            icon(icons::CHECK, 12.0).style(theme::faint_text),
-            text("Installed").size(font::SMALL).style(theme::faint_text),
-        ]
-        .spacing(5)
-        .align_y(Center)
-        .boxed()
-    } else {
-        button("Use", ButtonKind::Secondary)
-            .on_press(UiAction::UseRelease(
-                release.version.clone(),
-                release.architecture.clone(),
-            ))
-            .padding([6.0, 14.0])
-            .boxed()
-    };
-
-    let version = {
-        let mut value = column![text(release.version.as_str())
-            .size(font::BODY_LARGE)
-            .font(fonts::medium())]
-        .spacing(2);
-        if !release.architecture.trim().is_empty() {
-            value = value.push(
-                text(release.architecture.as_str())
-                    .size(font::SMALL)
-                    .font(fonts::mono())
-                    .style(theme::muted_text)
-                    .boxed(),
-            );
-        }
-        value.width(Fill)
-    };
-
-    list_row(
-        row![
-            version,
-            badge(release.stream.clone(), release.stream_tone),
-            container(action).width(84).align_right(84),
-        ]
-        .spacing(12)
-        .align_y(Center)
-        .boxed(),
-    )
-}
-
-fn releases_card(releases: &LoadState<Vec<ReleaseRowVm>>) -> Element<'_, UiAction> {
-    let body: Element<'_, UiAction> = if let Some(error) = releases.error() {
+fn release_picker<'a>(
+    install: &InstallEditorVm,
+    releases: &'a LoadState<Vec<ReleaseRowVm>>,
+) -> Element<'a, UiAction> {
+    if let Some(error) = releases.error() {
         error_text(error)
     } else if let Some(releases) = releases.data() {
         if releases.is_empty() {
-            empty("No releases returned", "Check network or proxy settings.")
+            hint("No releases returned. Check network or proxy settings.")
         } else {
-            divided(releases.iter().take(14).map(release_row).collect()).boxed()
+            let selected = releases.iter().find(|release| {
+                release.version == install.version_input
+                    && release.architecture == install.architecture.as_deref().unwrap_or("")
+            });
+            pick_list(selected, releases.as_slice(), release_label)
+                .placeholder("Choose a release to install…")
+                .on_select(|release| {
+                    UiAction::UseRelease(release.version.clone(), release.architecture.clone())
+                })
+                .padding(PICK_LIST_PADDING)
+                .text_size(ui::font_size(font::BODY_LARGE))
+                .font(fonts::regular())
+                .handle(icons::pick_list_handle(font::ICON_SMALL))
+                .style(theme::pick_list)
+                .menu_style(theme::menu)
+                .menu_height(Length::Fit.max(320.0))
+                .width(Fill)
+                .boxed()
         }
     } else if releases.is_loading() {
         loading("Fetching releases…")
     } else {
         space().height(0).boxed()
-    };
+    }
+}
 
-    surface(
-        column![components::card_title("Available releases"), body]
-            .spacing(4)
-            .width(Fill)
-            .boxed(),
+fn release_label(release: &ReleaseRowVm) -> String {
+    let architecture = if release.architecture.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", release.architecture)
+    };
+    let installed = if release.installed {
+        " · installed"
+    } else {
+        ""
+    };
+    format!(
+        "{}{} · {}{}",
+        release.version, architecture, release.stream, installed
     )
 }

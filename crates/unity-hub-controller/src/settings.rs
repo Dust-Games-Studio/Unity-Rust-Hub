@@ -10,7 +10,7 @@ const fn default_text_scale_percent() -> u16 {
 }
 
 pub fn default_font_family() -> String {
-    "Tahoma".to_string()
+    "Inter".to_string()
 }
 
 /// A text-size preset persisted as a percentage.
@@ -119,6 +119,16 @@ pub fn font_families() -> Arc<[String]> {
                 .filter(|name| !name.is_empty())
                 .collect();
 
+            // The bundled default must stay selectable even when the OS does
+            // not report it as an installed family.
+            let default_family = default_font_family();
+            if !names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&default_family))
+            {
+                names.push(default_family);
+            }
+
             names.sort_by_key(|name| name.to_lowercase());
             names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
             names.into()
@@ -208,18 +218,18 @@ mod tests {
     }
 
     #[test]
-    fn missing_font_family_defaults_to_tahoma() {
+    fn missing_font_family_defaults_to_inter() {
         let settings: AppSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(settings.font_family, "Tahoma");
-        assert_eq!(AppSettings::default().font_family, "Tahoma");
+        assert_eq!(settings.font_family, "Inter");
+        assert_eq!(AppSettings::default().font_family, "Inter");
     }
 
     #[test]
-    fn an_empty_font_family_falls_back_to_tahoma() {
+    fn an_empty_font_family_falls_back_to_inter() {
         let settings = AppSettings {
             font_family: "   ".to_string(),
             ..AppSettings::default()
         };
-        assert_eq!(settings.normalized().font_family, "Tahoma");
+        assert_eq!(settings.normalized().font_family, "Inter");
     }
 }

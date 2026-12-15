@@ -17,6 +17,7 @@ chips, icons), never for large fills.
 | `palette.sunken` | `#1f2225` | Inputs, logs, previews |
 | `palette.border` | `#34383d` | Hairlines and card borders |
 | `palette.border_strong` | `#43484e` | Control borders |
+| `palette.border_hover` | `#555a61` | Control hover borders |
 | `palette.text` | `#f1f2f3` | Primary text |
 | `palette.muted` | `#b4b8bd` | Secondary text |
 | `palette.faint` | `#8e9399` | Labels, captions, metadata |
@@ -98,7 +99,7 @@ text glyphs, so they scale with it; fixed widths that hold text use
 ## Fonts and icons
 
 The Settings screen also persists one font family from the fonts installed on
-the PC (default `Tahoma`). `ui::text` puts every regular label in that family,
+the PC (default `Inter`, bundled with the app). `ui::text` puts every regular label in that family,
 and `fonts::regular` / `medium` / `semibold` only change the weight, so selecting
 a nav item, button, or row never swaps typefaces. Paths and versions use the
 same family through `fonts::mono`.

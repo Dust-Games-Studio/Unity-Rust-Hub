@@ -214,8 +214,11 @@ fixture when a new state needs review.
 - Download-only report: a success card names the folder the CLI reported under
   `data.path`, says nothing was installed or registered, and does not add an
   installed row.
-- Available releases: loading, error, empty, installed badge (matched on
-  version and architecture), use action that selects the build, stream tones.
+- Available releases picker in the install card: loading, error, empty,
+  selected state matched on version and architecture, installed state in the
+  option label, and a selection that fills the build and loads its modules. The
+  install card spans the page; the architecture segmented control wraps rather
+  than clipping its options.
 - Maintenance card: last prune report summary (unused count and reclaimable
   size from the CLI) and a **Review unused Editors** action that opens the scan
   dialog. It never scans or removes on its own.
@@ -338,7 +341,8 @@ fixture when a new state needs review.
 
 - Resolved CLI executable/source, path input, save/clear, re-check.
 - Config directory and settings file.
-- Font picker fed by the installed PC font families (default Tahoma).
+- Font picker fed by the installed PC font families plus the bundled `Inter`
+  default.
 - Text-scale picker with preview.
 - About/engine/version badges.
 

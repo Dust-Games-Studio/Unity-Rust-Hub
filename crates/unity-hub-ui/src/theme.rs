@@ -409,11 +409,7 @@ pub fn pick_list(_theme: &Theme, status: widget::pick_list::Status) -> widget::p
     // does, and keeps the quiet border instead of a brighter one.
     let (border_color, text_color, handle_color) = match status {
         widget::pick_list::Status::Active => (palette.border_strong, palette.text, palette.muted),
-        widget::pick_list::Status::Hovered => (
-            Color::from_rgb8(0x55, 0x5a, 0x61),
-            palette.text,
-            palette.muted,
-        ),
+        widget::pick_list::Status::Hovered => (palette.border_hover, palette.text, palette.muted),
         widget::pick_list::Status::Opened { .. } => (palette.muted, palette.text, palette.muted),
         widget::pick_list::Status::Disabled => (palette.border, palette.faint, palette.faint),
     };

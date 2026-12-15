@@ -2673,11 +2673,11 @@ fn settings() -> ViewModel {
             text_scale_percent: 100,
             font_options: vec![
                 "Consolas".to_string(),
+                "Inter".to_string(),
                 "Segoe UI".to_string(),
-                "Tahoma".to_string(),
             ]
             .into(),
-            font_family: "Tahoma".to_string(),
+            font_family: "Inter".to_string(),
             engine_info: "1.0.0 · stable · linux/x86_64".to_string(),
         }),
     )

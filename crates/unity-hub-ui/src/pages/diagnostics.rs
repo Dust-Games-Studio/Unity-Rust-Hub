@@ -8,8 +8,9 @@ use unity_hub_model::{
 };
 
 use crate::components::{
-    badge, button, caption, card_with, detail_column, detail_mono, empty, error_text, hint,
-    icon_button, loading, mono, page_header, refresh_button, scroll, ButtonKind, COMPACT,
+    action_tooltip, badge, button, caption, card_with, detail_column, detail_mono, empty,
+    error_text, hint, icon_button, loading, mono, page_header, refresh_button, scroll, ButtonKind,
+    COMPACT,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -18,11 +19,14 @@ use crate::tokens::{font, spacing};
 use crate::ui::text;
 
 pub fn view(vm: &DiagnosticsVm) -> Element<'_, UiAction> {
-    let copy = if vm.can_copy {
-        icon_button(icons::COPY, "Copy report", ButtonKind::Secondary)
-            .on_press(UiAction::CopyDiagnosticsReport)
+    let copy: Element<'_, UiAction> = if vm.can_copy {
+        action_tooltip(
+            icon_button(icons::COPY, "Copy report", ButtonKind::Secondary),
+            "Copy diagnostics report",
+            Some(UiAction::CopyDiagnosticsReport),
+        )
     } else {
-        icon_button(icons::COPY, "Copy report", ButtonKind::Secondary)
+        icon_button(icons::COPY, "Copy report", ButtonKind::Secondary).boxed()
     };
 
     let actions = row![refresh_button(), copy]
@@ -108,11 +112,16 @@ fn report_section(
     state: &LoadState<DiagnoseReportVm>,
     topic: DiagnoseTopic,
 ) -> Element<'_, UiAction> {
-    let copy = icon_button(icons::COPY, "Copy", ButtonKind::Ghost).padding(COMPACT);
-    let copy = if state.data().is_some() {
-        copy.on_press(UiAction::CopyDiagnoseReport(topic))
+    let copy: Element<'_, UiAction> = if state.data().is_some() {
+        action_tooltip(
+            icon_button(icons::COPY, "Copy", ButtonKind::Ghost).padding(COMPACT),
+            "Copy report",
+            Some(UiAction::CopyDiagnoseReport(topic)),
+        )
     } else {
-        copy
+        icon_button(icons::COPY, "Copy", ButtonKind::Ghost)
+            .padding(COMPACT)
+            .boxed()
     };
 
     card_with(
