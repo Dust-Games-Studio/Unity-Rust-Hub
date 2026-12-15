@@ -7480,6 +7480,7 @@ impl App {
 
     fn job_vm(&self, job: &ActiveJob) -> JobVm {
         JobVm {
+            id: job.id.clone(),
             kind: job.kind.clone(),
             command: job.command.clone(),
             phase: match job.state {
@@ -8085,6 +8086,7 @@ const UNKNOWN_CLI_VERSION: &str = "unknown";
 
 fn job_vm(job: &ActiveJob) -> JobVm {
     JobVm {
+        id: job.id.clone(),
         kind: job.kind.clone(),
         command: job.command.clone(),
         phase: match job.state {
@@ -12979,6 +12981,50 @@ mod tests {
         let _ = app.update(Message::StartSkillRefresh);
         let job = app.active_job.as_ref().expect("the apply job started");
         assert!(!job.command.contains("--dry-run"));
+        let _ = app.update(Message::CancelJob);
+    }
+
+    #[test]
+    fn a_replacement_job_gets_its_own_log_identity() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.cli.set_override_path(Some(startable_cli()));
+
+        let _ = app.update(Message::StartSkillRefresh);
+        let first = app
+            .view_model()
+            .shell
+            .job
+            .expect("the first job is visible");
+        let first_id = app
+            .active_job
+            .as_ref()
+            .expect("first job active")
+            .id
+            .clone();
+        assert_eq!(
+            first.id, first_id,
+            "the job card carries the active job's own id"
+        );
+        let _ = app.update(Message::CancelJob);
+
+        // Dismissing the finished card lets the next job take the same slot.
+        let _ = app.update(Message::DismissJob);
+        app.skill_refresh_previewed = true;
+        let _ = app.update(Message::StartSkillRefresh);
+        let second = app
+            .view_model()
+            .shell
+            .job
+            .expect("the replacement job is visible");
+        assert_ne!(
+            first.id, second.id,
+            "a new job must not inherit the previous job's log identity"
+        );
+        assert_eq!(
+            second.id,
+            app.active_job.as_ref().expect("second job active").id
+        );
         let _ = app.update(Message::CancelJob);
     }
 

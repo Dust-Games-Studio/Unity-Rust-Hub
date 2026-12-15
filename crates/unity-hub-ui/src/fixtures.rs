@@ -2801,6 +2801,7 @@ fn upgrade_modal_two_builds() -> ViewModel {
 fn job_running() -> ViewModel {
     let mut vm = overview();
     vm.shell.job = Some(JobVm {
+        id: "job-editor-install".to_string(),
         kind: "editor-install".to_string(),
         command: "unity install lts --yes --format ndjson".to_string(),
         phase: JobPhase::Running,
@@ -2882,6 +2883,7 @@ fn advisory_dismissed() -> ViewModel {
 fn job_failed() -> ViewModel {
     let mut vm = overview();
     vm.shell.job = Some(JobVm {
+        id: "job-project-upgrade".to_string(),
         kind: "project-upgrade".to_string(),
         command: "unity projects upgrade /games/orbital --to 6000.3.0f1 --yes".to_string(),
         phase: JobPhase::Failed,

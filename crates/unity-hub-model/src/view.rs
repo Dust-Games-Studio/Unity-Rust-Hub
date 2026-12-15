@@ -224,6 +224,10 @@ pub enum JobPhase {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct JobVm {
+    /// The job manager's stable identity, unique per started job. The shell
+    /// keys the job log scrollable to it so a new job can never inherit the
+    /// previous job's scroll offset or follow state.
+    pub id: String,
     pub kind: String,
     pub command: String,
     pub phase: JobPhase,

@@ -1,7 +1,7 @@
 use iced::widget::operation::Animation;
 use iced::widget::scrollable::{AbsoluteOffset, Action, Scroll, Source, Viewport};
 use iced::widget::Widget as _;
-use iced::widget::{button, column, container, row, space};
+use iced::widget::{button, column, container, row, space, Id as WidgetId};
 use iced::{Center, Element, Fill, Padding};
 
 use unity_hub_model::{
@@ -567,6 +567,7 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
                             .line_height(1.55)
                             .style(theme::muted_text),
                     )
+                    .id(job_log_id(job))
                     .height(160)
                     .on_scroll(move |scroll| log_scroll_action(scroll, running)),
                 )
@@ -584,6 +585,14 @@ fn job_view(job: &JobVm) -> Element<'_, UiAction> {
         .width(Fill)
         .style(theme::card)
         .boxed()
+}
+
+/// The log scrollable is keyed to its job. iced resets a scrollable's state
+/// when its id changes, so replacing the active job with a new one starts the
+/// log at the top with fresh follow state instead of inheriting the previous
+/// job's scroll offset.
+fn job_log_id(job: &JobVm) -> WidgetId {
+    WidgetId::from(format!("job-log-{}", job.id))
 }
 
 fn job_phase_label(phase: JobPhase) -> &'static str {
@@ -755,5 +764,32 @@ mod tests {
         );
 
         assert_stay(scroll, true);
+    }
+
+    fn log_job(id: &str) -> JobVm {
+        JobVm {
+            id: id.to_string(),
+            kind: "editor-install".to_string(),
+            command: "unity install lts --yes --format ndjson".to_string(),
+            phase: JobPhase::Running,
+            progress: 0.0,
+            message: None,
+            error: None,
+            logs: "line\n".into(),
+        }
+    }
+
+    #[test]
+    fn each_job_gets_its_own_log_scrollable_identity() {
+        // iced resets a scrollable's state when its id changes in `diff`, so
+        // a new job's log cannot inherit the previous job's scroll offset.
+        let first = log_job("job-1-0");
+        let second = log_job("job-2-1");
+        assert_ne!(job_log_id(&first), job_log_id(&second));
+
+        // Updates to the same job keep the same identity, so its offset and
+        // follow state survive progress and log refreshes.
+        let same_job = log_job("job-1-0");
+        assert_eq!(job_log_id(&first), job_log_id(&same_job));
     }
 }
