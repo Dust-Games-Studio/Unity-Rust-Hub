@@ -168,7 +168,7 @@ fn about_group(vm: &SettingsVm) -> Element<'_, UiAction> {
         "About",
         vec![
             setting_row("App version", None, value(env!("CARGO_PKG_VERSION"))),
-            setting_row("UI", None, value("iced 0.14 · native Rust")),
+            setting_row("UI", None, value("iced 0.15-dev · native Rust")),
             setting_row("CLI adapter", None, value("unity-core")),
             setting_row("Engine", None, value(vm.engine_info.as_str())),
         ],

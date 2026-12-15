@@ -10,7 +10,7 @@ publish = false
 arboard.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "6"
-fontdb = "0.23"
+fontdb = "0.24"
 futures = "0.3"
 iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", default-features = false, features = ["thread-pool", "wayland", "x11"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }

@@ -330,7 +330,9 @@ fixture when a new state needs review.
   Open docs action (search results carry a Search badge), "No docs page found",
   and a quiet failure message. The entry text always stays visible.
 - Long section with truncation note.
-- Raw Markdown toggle: idle, loading, loaded, error.
+- Raw Markdown toggle: idle, loading, loaded, error. Entry text and the raw
+  Markdown stay plain, selectable text, never interpreted; rendering them through
+  iced's markdown widget is deferred (OPS-54) pending a UI-owned parse cache.
 
 ### Settings
 
@@ -879,13 +881,15 @@ the failed job fixture that has no Retry.
 ## Platform constraints to design around
 
 - Dialogs replace the shell as full-screen views. Do not design stacked overlays
-  above the scrollable shell: iced 0.14 with the tiny-skia fallback miscomposites
-  them.
-- Tables are built from header/row containers, not `iced::widget::table`; the
-  table widget stalled rendering with live data.
+  above the scrollable shell; the shell composes the notification rail and toast
+  inline, and dialogs remain standalone screens.
+- Tables are built from header/row containers, not `iced::widget::table`, so rows use
+  the app's component vocabulary.
 - Text scaling is a user preference. Components must tolerate 100–150% text
   without clipping critical actions.
-- Changelog Markdown is displayed as plain text.
+- Changelog and release-note Markdown is displayed as plain, selectable text.
+  Markdown rendering is deferred (OPS-54) until the UI can own a persistent parse
+  cache across view rebuilds.
 - Windows: the release binary is a GUI-subsystem app with no console, so every
   CLI child must be spawned through `unity_core::process::hidden`. Otherwise
   Windows creates a console window per invocation, and a page's read batch

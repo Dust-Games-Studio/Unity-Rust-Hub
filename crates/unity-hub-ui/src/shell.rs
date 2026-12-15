@@ -23,8 +23,8 @@ const RAIL_WIDTH: f32 = 320.0;
 /// Sidebar plus a scrolling page, with the notification rail on the right when
 /// it is open. Each page draws its own title, so there is no top bar.
 ///
-/// The rail is a third column and the toast sits inline above the page: the
-/// tiny-skia fallback miscomposites stacked layers, so nothing is overlaid.
+/// The rail is a third column and the toast sits inline above the page, so
+/// nothing is overlaid on the scrollable shell.
 pub fn view(vm: &ViewModel) -> Element<'_, UiAction> {
     let mut content = column![].spacing(spacing::SECTION).width(Fill);
 

@@ -45,8 +45,7 @@ pub fn font_size(base: f32) -> f32 {
 /// `text(...).size(...)` call follows the persisted text-size setting.
 pub fn text<'a>(content: impl IntoFragment<'a>) -> ScaledText<'a> {
     // Body text inherits its color from the surrounding container and is
-    // selectable by default; iced 0.15 added the selection model that 0.14
-    // did not have.
+    // selectable by default.
     ScaledText::new(
         Text::new(content)
             .font(fonts::regular())

@@ -101,8 +101,9 @@ fn normalize_font_family(value: &str) -> String {
 
 /// Family names installed on this PC, sorted for a stable pick list.
 ///
-/// iced resolves a `Font::with_name` family against the same operating-system
-/// font database, so a name listed here is a font the app can actually draw.
+/// iced resolves a dynamic `Font::with_family(Family::name(...))` family against
+/// the same operating-system font database, so a name listed here is a font the
+/// app can actually draw. Both sides use fontdb 0.24.
 pub fn font_families() -> Arc<[String]> {
     static FAMILIES: OnceLock<Arc<[String]>> = OnceLock::new();
 

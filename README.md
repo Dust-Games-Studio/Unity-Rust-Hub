@@ -9,7 +9,7 @@ AI clients, and review CLI advisories as notifications — without keeping a ter
 open.
 
 No webview, no Node toolchain, no HTML/JS layer. The release build is a single Rust
-binary that renders through iced's `wgpu` backend, with iced's `tiny-skia` software
+binary that renders through iced's `wgpu` backend, with iced's `vello-cpu` software
 renderer kept as an automatic fallback when no usable GPU adapter is available.
 
 The Unity CLI is at `1.3.0` (stable). This app is built against its JSON envelope and
@@ -203,7 +203,9 @@ update target.
 - **Delayed tooltips** — icon-only actions (copy PID/port, project favorite and remove,
   dismiss notification and toast, close dialog) show their accessible label as a
   delayed tooltip on hover; disabled actions are left unwrapped and show none.
-
+- **Live job logs** — a running job's log follows new output while the view is at the
+  bottom; scrolling up suspends following and returning to the bottom resumes it.
+  Finishing, failing, or cancelling a job leaves the current scroll position alone.
 - **Actionable errors** — every failed read and job shows the CLI's stable code, its
   message verbatim, the detail, and one code-specific next step: sign in, retry, pick
   another release, open a project, install git, enter a VCS token, fix permissions, or
@@ -217,8 +219,8 @@ update target.
 
 | Layer | Choice |
 |---|---|
-| Desktop shell | iced 0.14 (winit window, no webview) |
-| Renderer | iced 0.14 `wgpu` (DX12/Vulkan/Metal) with a `tiny-skia` software fallback |
+| Desktop shell | iced 0.15-dev at `1778a675d3183f40c2e7cc2ab3234fe03cdba734` (winit window, no webview) |
+| Renderer | iced `wgpu` (DX12/Vulkan/Metal) with a `vello-cpu` software fallback |
 | CLI adapter | `crates/unity-core` (synchronous, UI-agnostic) |
 | Contract | `crates/unity-hub-model` (view models + `UiAction`, no dependencies) |
 | Controller | `crates/unity-hub-controller` (state, jobs, settings, view-model mapping) |
@@ -226,6 +228,10 @@ update target.
 | Composition root | `crates/unity-hub` (iced application, window, runtime wiring) |
 | CLI integration | `unity --format json` / `--format ndjson` |
 | Concurrency | one serialized CLI reader worker; `JobManager` threads for streaming jobs |
+
+iced is tracked as a pinned dev dependency at that exact revision; see
+[ADR-0001](docs/adr/0001-pin-iced-0-15-dev.md) for the rationale, the migration
+shape, and the dev-dependency risk.
 
 ## Layout
 
@@ -269,7 +275,7 @@ UI never builds a `unity` argument, parses a raw CLI envelope, or sees a `UnityE
   for a minimal build host install the development packages for
   `libxkbcommon`, `libwayland-client`, and `libX11`/`libxcb`. A working Vulkan or
   OpenGL driver gets the GPU renderer; without one the app falls back to the
-  `tiny-skia` software renderer. No WebKitGTK is required.
+  `vello-cpu` software renderer. No WebKitGTK is required.
 - **macOS** — Xcode Command Line Tools (`xcode-select --install`).
 - **Windows** — the MSVC Rust toolchain. No WebView2 runtime is needed. A DX12
   driver gets the GPU renderer; otherwise the app falls back to software.
@@ -440,7 +446,7 @@ the figure, so the UI itself is already as slim as it can be.
 
 The GPU build prefers DX12 on Windows (`WGPU_BACKEND` overrides it, e.g. `vulkan`,
 `gl`; `WGPU_POWER_PREF` selects a different adapter). If no adapter can be created it
-falls back to `tiny-skia` at runtime, so the app still starts without a GPU driver.
+falls back to `vello-cpu` at runtime, so the app still starts without a GPU driver.
 The design gallery is software-rendered by default; add `--features gpu` for the GPU
 path.
 
@@ -588,13 +594,12 @@ Resolution order for the binary:
   own title and actions, so there is no top bar.
 - The notification rail is a third column that reflows the page instead of overlaying
   it (no `stack!`), and the toast is an inline banner above the page content.
-- Tables are built from header and row containers rather than `iced::widget::table`;
-  the table widget caused a rendering stall with live data in iced 0.14.
-- Dialogs replace the shell with a full-screen view instead of using `stack!`. Stacked
-  layers over the scrollable shell miscomposite in iced's tiny-skia fallback, and
-  dialog drop shadows are omitted because tiny-skia repaints them over the card on
-  partial redraws.
-- The renderer is iced's `wgpu` backend by default, with `tiny-skia` kept as the
+- Tables are built from header and row containers rather than `iced::widget::table`, so
+  rows share the app's component vocabulary.
+- Dialogs replace the shell with a full-screen view instead of using `stack!`. The
+  notification rail reflows the page and the toast is an inline banner, so nothing is
+  stacked over the scrollable shell; dialog cards stay flat at the design radius.
+- The renderer is iced's `wgpu` backend by default, with `vello-cpu` kept as the
   runtime fallback. `gpu` is a Cargo feature (`--no-default-features` builds the
   software-only binary), so a single UI has two build profiles.
 - Job polling is event-driven: `JobManager` wakes a subscription only when it has
@@ -671,7 +676,9 @@ Resolution order for the binary:
 - Only one job may run at a time.
 - Linux is the most exercised platform. macOS/Windows builds run in CI, but the runtime
   behavior there is less tested than on Linux.
-- The raw changelog is shown as unformatted text.
+- Changelog and release-note Markdown are shown as plain, selectable text.
+  Rendering through iced's markdown widget is deferred (OPS-54) until the UI can own
+  a persistent parse cache across view rebuilds; the raw changelog view is unformatted.
 - The Skills screen still expects the pre-1.3.0 `unity skills` and
   `unity skill install --list` payloads; the `gh`-based replacement is in
   progress.
@@ -680,6 +687,8 @@ Resolution order for the binary:
 
 - Designer/controller contract: [`docs/design/contract.md`](docs/design/contract.md)
 - Design tokens: [`docs/design/tokens.md`](docs/design/tokens.md)
+- Architecture decision record: [`docs/adr/0001-pin-iced-0-15-dev.md`](docs/adr/0001-pin-iced-0-15-dev.md)
+- Changelog: [`docs/changelog.md`](docs/changelog.md)
 - Historical iced design spec: [`docs/superpowers/specs/2026-10-31-unity-rust-hub-iced-design.md`](docs/superpowers/specs/2026-10-31-unity-rust-hub-iced-design.md)
 - Historical implementation plan: [`docs/superpowers/plans/2026-10-31-unity-rust-hub-iced.md`](docs/superpowers/plans/2026-10-31-unity-rust-hub-iced.md)
 - Unity CLI upgrade audits: [1.3.0](docs/unity-cli-1.3.0-upgrade.md), [1.2.0](docs/unity-cli-1.2.0-upgrade.md), [1.1.0](docs/unity-cli-1.1.0-upgrade.md), [1.0.1](docs/unity-cli-1.0.1-upgrade.md), [1.0](docs/unity-cli-1.0-upgrade.md)
