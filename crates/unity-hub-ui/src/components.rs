@@ -1,7 +1,9 @@
+use std::time::Duration;
+
 use iced::widget::text::{IntoFragment, Wrapping};
 use iced::widget::Widget as _;
 use iced::widget::{
-    column, container, row, rule, space, Button, Checkbox, Column, Scrollable, TextInput,
+    column, container, row, rule, space, tooltip, Button, Checkbox, Column, Scrollable, TextInput,
 };
 use iced::{Center, Element, Fill, Length, Padding};
 
@@ -66,12 +68,45 @@ pub fn icon_button<'a>(
     .style(kind.style())
 }
 
-/// A square button holding only an icon. Callers add `.on_press` and may
-/// override the padding for tighter rows.
+/// A square button holding only an icon. Callers may override the padding for
+/// tighter rows and pass it to [`action_tooltip`] with its accessible label.
 pub fn icon_only<'a>(glyph: char, kind: ButtonKind) -> Button<'a, UiAction> {
     iced::widget::button(icon(glyph, font::ICON_SMALL).boxed())
         .padding([8.0, 9.0])
         .style(kind.style())
+}
+
+/// Delay before an icon-only action's tooltip appears.
+pub const TOOLTIP_DELAY: Duration = Duration::from_millis(400);
+
+/// Gives an icon-only action its press handler and accessible label.
+///
+/// An enabled action is wrapped in a delayed, token-styled tooltip. A disabled
+/// action has no `action`, so it is returned unwrapped and never shows one.
+/// The tooltip is an overlay and does not affect layout.
+pub fn action_tooltip<'a>(
+    button: Button<'a, UiAction>,
+    label: impl IntoFragment<'a>,
+    action: Option<UiAction>,
+) -> Element<'a, UiAction> {
+    match action {
+        Some(action) => tooltip(
+            button.on_press(action),
+            container(
+                text(label)
+                    .size(font::SMALL)
+                    .font(fonts::regular())
+                    .style(theme::primary_text)
+                    .selectable(false),
+            )
+            .padding([6.0, 10.0])
+            .style(theme::tooltip),
+        )
+        .delay(TOOLTIP_DELAY)
+        .gap(6.0)
+        .boxed(),
+        None => button.boxed(),
+    }
 }
 
 /// A row of pills where the selected option is filled.
@@ -646,5 +681,26 @@ mod tests {
         let lane = 2.0 * SCROLLBAR_MARGIN + SCROLLBAR_WIDTH;
 
         assert!(gutter > lane);
+    }
+
+    #[test]
+    fn disabled_icon_action_is_not_wrapped_in_a_tooltip() {
+        use iced::advanced::Widget as _;
+
+        let enabled = action_tooltip(
+            icon_only(icons::COPY, ButtonKind::Ghost),
+            "Copy",
+            Some(UiAction::Refresh),
+        );
+        let disabled = action_tooltip(icon_only(icons::COPY, ButtonKind::Ghost), "Copy", None);
+        let plain = icon_only(icons::COPY, ButtonKind::Ghost).boxed();
+
+        // The enabled element is a tooltip widget; the disabled one is the
+        // bare button and keeps its tag. The tooltip overlay never changes the
+        // content's layout size.
+        assert!(TOOLTIP_DELAY > Duration::ZERO);
+        assert_ne!(enabled.tag(), disabled.tag());
+        assert_eq!(disabled.tag(), plain.tag());
+        assert_eq!(enabled.size(), plain.size());
     }
 }

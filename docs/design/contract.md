@@ -71,6 +71,12 @@ fixture when a new state needs review.
   or text scaling. Every command and output block also carries a Copy action (the
   job command and its full log, install/update/skill/prune command previews, and
   repair commands).
+- Icon-only actions carry an accessible label shown as a delayed (400 ms) tooltip on
+  hover: copy PID/port, project favorite toggle, remove project, dismiss notification
+  and toast, and close dialog. A disabled icon-only action has no press handler, is
+  left unwrapped, and shows no tooltip. The tooltip is an overlay, so it never shifts
+  layout, and its bubble uses the app font and palette tokens. The gallery covers
+  these actions in the Processes, Projects, Notifications, and Modal fixtures.
 - Notification rail: unread, empty, overflow, long message, dismissed, and one
   item per action state (action available, confirming, running, failed). A
   dismissed entry disappears from the rail, and the gallery covers that

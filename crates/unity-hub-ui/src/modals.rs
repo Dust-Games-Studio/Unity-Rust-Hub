@@ -13,9 +13,9 @@ use unity_hub_model::{
 
 use crate::components::command_block;
 use crate::components::{
-    badge, button, caption, checkbox, detail_column, divided, divider, error_text, field_label,
-    hint, icon_button, loading, mono, mono_wrapping, notice, scroll, text_input, ButtonKind,
-    COMPACT, PICK_LIST_PADDING,
+    action_tooltip, badge, button, caption, checkbox, detail_column, divided, divider, error_text,
+    field_label, hint, icon_button, loading, mono, mono_wrapping, notice, scroll, text_input,
+    ButtonKind, COMPACT, PICK_LIST_PADDING,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -76,15 +76,19 @@ fn dialog_sized<'a>(
         ]
         .spacing(4)
         .width(Fill),
-        iced::widget::button(
-            container(icon(icons::X, font::ICON_SMALL))
-                .width(20)
-                .height(20)
-                .center(20)
-        )
-        .on_press(UiAction::CloseModal)
-        .padding(8)
-        .style(theme::button_round),
+        action_tooltip(
+            iced::widget::button(
+                container(icon(icons::X, font::ICON_SMALL))
+                    .width(20)
+                    .height(20)
+                    .center(20)
+                    .boxed(),
+            )
+            .padding(8)
+            .style(theme::button_round),
+            "Close dialog",
+            Some(UiAction::CloseModal),
+        ),
     ]
     .spacing(16)
     .align_y(iced::Alignment::Start);
@@ -1230,15 +1234,19 @@ fn dialog_frame<'a>(
         ]
         .spacing(4)
         .width(Fill),
-        iced::widget::button(
-            container(icon(icons::X, font::ICON_SMALL))
-                .width(20)
-                .height(20)
-                .center(20)
-        )
-        .on_press(UiAction::CloseModal)
-        .padding(8)
-        .style(theme::button_round),
+        action_tooltip(
+            iced::widget::button(
+                container(icon(icons::X, font::ICON_SMALL))
+                    .width(20)
+                    .height(20)
+                    .center(20)
+                    .boxed(),
+            )
+            .padding(8)
+            .style(theme::button_round),
+            "Close dialog",
+            Some(UiAction::CloseModal),
+        ),
     ]
     .spacing(16)
     .align_y(iced::Alignment::Start);

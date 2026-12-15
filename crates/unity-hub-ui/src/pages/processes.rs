@@ -5,8 +5,8 @@ use iced::{Center, Element, Fill};
 use unity_hub_model::{ProcessRowVm, ProcessesVm, Tone, UiAction};
 
 use crate::components::{
-    badge, checkbox, divided, empty, error_text, hint, icon_button, icon_only, icon_tile, list_row,
-    loading, mono, page_header, refresh_button, ButtonKind,
+    action_tooltip, badge, checkbox, divided, empty, error_text, hint, icon_button, icon_only,
+    icon_tile, list_row, loading, mono, page_header, refresh_button, ButtonKind,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -194,11 +194,11 @@ fn process_row(instance: &ProcessRowVm, metrics_enabled: bool) -> Element<'_, Ui
     let mut actions = row![space().width(Fill)].spacing(8).align_y(Center);
     if let Some(pid) = &instance.pid {
         actions = actions
-            .push(
-                icon_only(icons::COPY, ButtonKind::Ghost)
-                    .on_press(UiAction::CopyText(pid.clone()))
-                    .boxed(),
-            )
+            .push(action_tooltip(
+                icon_only(icons::COPY, ButtonKind::Ghost),
+                "Copy PID",
+                Some(UiAction::CopyText(pid.clone())),
+            ))
             .push(
                 text(format!("pid {pid}"))
                     .size(font::MONO)
@@ -209,11 +209,11 @@ fn process_row(instance: &ProcessRowVm, metrics_enabled: bool) -> Element<'_, Ui
     }
     if let Some(port) = &instance.port {
         actions = actions
-            .push(
-                icon_only(icons::COPY, ButtonKind::Ghost)
-                    .on_press(UiAction::CopyText(port.clone()))
-                    .boxed(),
-            )
+            .push(action_tooltip(
+                icon_only(icons::COPY, ButtonKind::Ghost),
+                "Copy port",
+                Some(UiAction::CopyText(port.clone())),
+            ))
             .push(
                 text(format!("port {port}"))
                     .size(font::MONO)

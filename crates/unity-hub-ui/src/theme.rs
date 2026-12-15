@@ -118,6 +118,17 @@ pub fn segmented(_theme: &Theme) -> container::Style {
     )
 }
 
+/// Delayed tooltip bubble for icon-only actions.
+pub fn tooltip(_theme: &Theme) -> container::Style {
+    let palette = &TOKENS.palette;
+    container::Style {
+        background: Some(Background::Color(palette.panel_raised)),
+        border: border(palette.border_strong, 1.0, radius::CONTROL),
+        text_color: Some(palette.text),
+        ..Default::default()
+    }
+}
+
 pub fn modal(_theme: &Theme) -> container::Style {
     // No drop shadow: tiny-skia's damage tracking repaints it over the card on
     // partial redraws, which progressively darkens the dialog. The software

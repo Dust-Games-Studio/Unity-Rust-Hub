@@ -200,6 +200,9 @@ update target.
 - **Selectable text** — body text (labels, hints, notices, changelog prose, dialog
   copy, diagnostics, and command and log blocks) is selectable and copies with
   Ctrl/Cmd+C; command and log blocks keep their one-click Copy buttons as well.
+- **Delayed tooltips** — icon-only actions (copy PID/port, project favorite and remove,
+  dismiss notification and toast, close dialog) show their accessible label as a
+  delayed tooltip on hover; disabled actions are left unwrapped and show none.
 
 - **Actionable errors** — every failed read and job shows the CLI's stable code, its
   message verbatim, the detail, and one code-specific next step: sign in, retry, pick

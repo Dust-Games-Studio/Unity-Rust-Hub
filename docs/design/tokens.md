@@ -77,7 +77,8 @@ Every interactive widget is styled in `theme.rs`; pages use the helpers in
   Ghost, Danger}`: white pill, outlined pill, text pill, danger outline. Use at
   most one primary action per card or dialog. Pass `components::COMPACT`
   padding inside list rows. `components::icon_only` is the square icon action
-  used by table rows (favorite star, remove).
+  used by table rows (favorite star, remove); pair it with
+  `components::action_tooltip` to give it its accessible label and delayed tooltip.
 - `components::segmented` for small exclusive choices.
 - `components::text_input`, `search_input`, `checkbox`, `scroll`.
 - Pick lists take `theme::pick_list`, `theme::menu`,

@@ -5,12 +5,12 @@ use iced::{Center, Element, Fill, Length};
 use unity_hub_model::{ProjectRowVm, ProjectsVm, UiAction};
 
 use crate::components::{
-    self, badge, button, caption, cell, divided, empty, error_text, icon_button, icon_only,
-    initial_tile, list_row, loading, mono, page_header, refresh_button, scroll_horizontal,
-    search_input, ButtonKind,
+    self, action_tooltip, badge, button, caption, cell, divided, empty, error_text, icon_button,
+    icon_only, initial_tile, list_row, loading, mono, page_header, refresh_button,
+    scroll_horizontal, search_input, ButtonKind,
 };
 use crate::fonts;
-use crate::icons::{self, icon};
+use crate::icons;
 use crate::theme;
 use crate::tokens::{font, spacing};
 use crate::ui::{self, text};
@@ -170,13 +170,21 @@ fn projects_card(vm: &ProjectsVm) -> Element<'_, UiAction> {
 }
 
 fn project_row(project: &ProjectRowVm, project_width: f32) -> Element<'_, UiAction> {
-    let favorite = iced::widget::button(icon(icons::STAR, font::ICON_SMALL))
-        .on_press(UiAction::ToggleProjectFavorite(
+    let favorite_label = if project.is_favorite {
+        "Remove from favorites"
+    } else {
+        "Add to favorites"
+    };
+    let favorite = action_tooltip(
+        icon_only(icons::STAR, ButtonKind::Ghost)
+            .padding([2.0, 4.0])
+            .style(theme::button_favorite(project.is_favorite)),
+        favorite_label,
+        Some(UiAction::ToggleProjectFavorite(
             project.path.clone(),
             !project.is_favorite,
-        ))
-        .padding([2.0, 4.0])
-        .style(theme::button_favorite(project.is_favorite));
+        )),
+    );
 
     let title = row![
         text(project.title.as_str())
@@ -265,9 +273,11 @@ fn project_row(project: &ProjectRowVm, project_width: f32) -> Element<'_, UiActi
             icon_button(icons::PLAY, "Open", ButtonKind::Primary)
                 .on_press(UiAction::OpenProject(project.path.clone()))
                 .padding(components::COMPACT),
-            icon_only(icons::TRASH, ButtonKind::Ghost)
-                .on_press(UiAction::OpenProjectRemove(project.path.clone()))
-                .style(theme::button_danger_ghost),
+            action_tooltip(
+                icon_only(icons::TRASH, ButtonKind::Ghost).style(theme::button_danger_ghost),
+                "Remove project",
+                Some(UiAction::OpenProjectRemove(project.path.clone())),
+            ),
         ]
         .spacing(8)
         .align_y(Center)

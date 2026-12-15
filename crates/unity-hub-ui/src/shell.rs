@@ -254,9 +254,11 @@ fn notification_card(notification: &NotificationVm) -> Element<'_, UiAction> {
     let header = row![
         icon(tone_glyph(tone), font::ICON_SMALL).style(theme::tone_text(tone)),
         container(mono_wrapping(notification.label.as_str())).width(Fill),
-        components::icon_only(icons::X, ButtonKind::Ghost)
-            .on_press(UiAction::DismissNotification(notification.id))
-            .padding([2.0, 4.0]),
+        components::action_tooltip(
+            components::icon_only(icons::X, ButtonKind::Ghost).padding([2.0, 4.0]),
+            "Dismiss notification",
+            Some(UiAction::DismissNotification(notification.id)),
+        ),
     ]
     .spacing(spacing::SMALL)
     .align_y(Center);
@@ -375,9 +377,11 @@ fn toast_view(toast: &ToastVm) -> Element<'_, UiAction> {
         tone_glyph(toast.tone),
         row![
             text(toast.message.as_str()).size(font::BODY).width(Fill),
-            components::icon_only(icons::X, ButtonKind::Ghost)
-                .on_press(UiAction::DismissToast(toast.id))
-                .padding([2.0, 4.0]),
+            components::action_tooltip(
+                components::icon_only(icons::X, ButtonKind::Ghost).padding([2.0, 4.0]),
+                "Dismiss toast",
+                Some(UiAction::DismissToast(toast.id)),
+            ),
         ]
         .spacing(spacing::SMALL)
         .align_y(iced::Alignment::Start)
