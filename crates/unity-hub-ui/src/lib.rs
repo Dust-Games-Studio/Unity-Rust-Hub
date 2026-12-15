@@ -7,7 +7,6 @@
 mod components;
 pub mod fonts;
 pub mod icons;
-mod markdown_view;
 mod modals;
 mod pages;
 mod shell;

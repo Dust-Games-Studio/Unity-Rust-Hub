@@ -14,7 +14,6 @@ use crate::components::{
 };
 use crate::fonts;
 use crate::icons::{self, icon};
-use crate::markdown_view::{self, MarkdownStyle, MarkdownTone};
 use crate::theme;
 use crate::tokens::{font, spacing};
 use crate::ui::{self, text};
@@ -202,12 +201,13 @@ fn changelog_body(vm: &ChangelogVm) -> Element<'_, UiAction> {
         let raw: Element<'_, UiAction> = if let Some(error) = vm.raw.error() {
             error_text(error)
         } else if let Some(markdown) = vm.raw.data() {
-            scroll(markdown_view::view(
-                markdown.as_str(),
-                MarkdownStyle::new(font::MONO, 1.55, MarkdownTone::Muted)
-                    .mono_fallback()
-                    .wrap_anywhere(),
-            ))
+            scroll(
+                text(markdown.as_str())
+                    .size(font::MONO)
+                    .font(fonts::mono())
+                    .line_height(1.55)
+                    .style(theme::muted_text),
+            )
             .height(320)
             .boxed()
         } else if vm.raw.is_loading() {
@@ -304,10 +304,10 @@ fn breaking_changes(data: &ChangelogDataVm) -> Element<'_, UiAction> {
                             .style(theme::faint_text)
                             .width(28),
                         column![
-                            markdown_view::view(
-                                change.text.as_str(),
-                                MarkdownStyle::new(font::BODY_LARGE, 1.5, MarkdownTone::Primary),
-                            ),
+                            text(change.text.as_str())
+                                .size(font::BODY_LARGE)
+                                .line_height(1.5)
+                                .width(Fill),
                             row![
                                 badge(change.section.clone(), Tone::Danger),
                                 badge(format!("matched “{}”", change.reason), Tone::Neutral),
@@ -377,10 +377,11 @@ fn section_card(section: &ChangelogSectionVm, app_impact_only: bool) -> Element<
 }
 
 fn entry_row<'a>(entry: &'a ChangelogEntryVm, tone: Tone) -> Element<'a, UiAction> {
-    let mut content = column![markdown_view::view(
-        entry.text.as_str(),
-        MarkdownStyle::new(font::BODY_LARGE, 1.55, MarkdownTone::Muted),
-    )]
+    let mut content = column![text(entry.text.as_str())
+        .size(font::BODY_LARGE)
+        .line_height(1.55)
+        .style(theme::muted_text)
+        .width(Fill),]
     .spacing(7)
     .width(Fill);
 

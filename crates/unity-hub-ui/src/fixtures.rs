@@ -324,10 +324,6 @@ pub fn all() -> Vec<Fixture> {
             view_model: changelog_docs_failure(),
         },
         Fixture {
-            name: "Changelog · markdown raw",
-            view_model: changelog_markdown_raw(),
-        },
-        Fixture {
             name: "Settings",
             view_model: settings(),
         },
@@ -1221,7 +1217,7 @@ fn tool_update_raw_fallback() -> ViewModel {
                 ),
                 sections: Vec::new(),
                 breaking: Vec::new(),
-                raw: "## gh 2.106.1\n\nThis release fixes a panic when the `token cache` is unreadable.\n\n- [x] Credentials refresh from the keyring.\n- Read the [full changelog](https://github.com/cli/cli/releases/tag/v2.106.1).\n\n> Run `gh auth login` again after updating."
+                raw: "gh 2.106.1\n\nThis release fixes a panic when the token cache is unreadable.\n\nView the full changelog at https://github.com/cli/cli/releases/tag/v2.106.1"
                     .to_string(),
                 parse_empty: true,
             }],
@@ -2509,7 +2505,7 @@ fn changelog_data() -> ChangelogDataVm {
                         },
                     ),
                     changelog_entry(
-                        "NDJSON progress includes module download totals in [the CLI guide](https://docs.unity.com/en-us/unity-cli/release-notes).",
+                        "NDJSON progress includes module download totals.",
                         false,
                         EntryDocsVm::Unavailable,
                     ),
@@ -2643,18 +2639,6 @@ fn changelog_docs_failure() -> ViewModel {
                 topic: "MonoBehaviour.Start".to_string(),
             };
         }
-    }
-    vm
-}
-
-fn changelog_markdown_raw() -> ViewModel {
-    let mut vm = changelog();
-    if let PageVm::Changelog(changelog) = &mut vm.page {
-        changelog.show_raw = true;
-        changelog.raw = LoadState::Ready(
-            "# Unity CLI 1.0.0-beta.17\n\n## Added\n\n- `unity changelog --format json` returns [structured notes](https://docs.unity.com/en-us/unity-cli/release-notes).\n- [x] Task lists render as checkboxes.\n\n> Migration notes use a blockquote with `UNITY_CLI_SKIP_SETUP`.\n\n```bash\nunity self-update --changelog --format json\n```\n"
-                .to_string(),
-        );
     }
     vm
 }
@@ -3725,24 +3709,6 @@ mod tests {
         assert_eq!(page.tools.len(), 3);
         assert_eq!(page.tools[0].id, ToolId::Unity);
         assert_eq!(page.tools[2].id, ToolId::GitHub);
-    }
-
-    #[test]
-    fn changelog_markdown_raw_fixture_covers_inline_and_block_markdown() {
-        let vm = fixture("Changelog · markdown raw");
-        let PageVm::Changelog(changelog) = &vm.page else {
-            panic!("changelog")
-        };
-        assert!(changelog.show_raw);
-        let LoadState::Ready(raw) = &changelog.raw else {
-            panic!("raw markdown should be loaded")
-        };
-        assert!(raw.contains("# Unity CLI"));
-        assert!(raw.contains("`unity changelog --format json`"));
-        assert!(raw.contains("[structured notes]("));
-        assert!(raw.contains("- [x] Task lists render as checkboxes."));
-        assert!(raw.contains("> Migration notes use a blockquote"));
-        assert!(raw.contains("```bash"));
     }
 
     #[test]

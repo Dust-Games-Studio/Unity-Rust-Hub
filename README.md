@@ -86,11 +86,10 @@ update target.
   visible. The update and sign-in rows retry as one pair, and a failed version probe
   has no Retry button. The update review loads the target release's notes (Unity) or
   every fetched release between the installed and target versions (YouTrack and GitHub)
-  before **Update** is enabled, renders release notes as themed Markdown, calls out
-  possible breaking changes with the parser's reason, falls back to the raw Markdown
-  when the notes cannot be parsed, and offers the release page. Updates a user-level
-  manager can run (Unity's `self-update`, `youtrack update --yes`, and Homebrew,
-  Scoop, or WinGet for `gh`) run as a
+  before **Update** is enabled, calls out possible breaking changes with the parser's
+  reason, falls back to the raw Markdown when the notes cannot be parsed, and offers
+  the release page. Updates a user-level manager can run (Unity's `self-update`,
+  `youtrack update --yes`, and Homebrew, Scoop, or WinGet for `gh`) run as a
   cancellable job; system package managers (apt, dnf, pacman, apk) and Chocolatey show
   the exact command as copy-only, because the app never runs `sudo` or an elevation
   helper. Sign-in is display-only: when no account is listed, the card offers the
@@ -169,9 +168,9 @@ update target.
   run; the next click applies. A conflict row explains that the CLI did not write that
   copy and only then offers `--force`. Installed status is re-read after every job, so
   a fresh install appears without restarting the app.
-- **Changelog** — `unity changelog` rendered as sections with readable markdown
-  entries, a focused heuristic for **possible breaking changes**, and a themed
-  Markdown raw view. Every entry's backticked command or class is a docs candidate: **Docs** resolves
+- **Changelog** — `unity changelog` rendered as sections with readable bullet points, a
+  focused heuristic for **possible breaking changes**, and a raw Markdown view. Every
+  entry's backticked command or class is a docs candidate: **Docs** resolves
   `unity docs <topic> --url` (script reference by default; manual, CLI, Hub, Cloud, or a
   package via the advanced scope picker) and **Open docs** hands the resolved URL to your
   browser only when you click. Ambiguous names open the CLI's search page, and a miss
@@ -649,10 +648,8 @@ Resolution order for the binary:
   template requires an explicit confirmation.
 - No credentials are read, stored, or forwarded. The app never passes
   `--insecure-storage` to `unity auth login`, so a CLI 1.0.x sign-in either uses the
-  system credential store or reports that no store is available. Changelog and
-  release-note Markdown is rendered with the app theme; links are validated by the
-  controller and open only from an explicit click. Docs lookups always use
-  `unity docs --url`;
+  system credential store or reports that no store is available. Changelog Markdown is
+  displayed as plain text, never interpreted. Docs lookups always use `unity docs --url`;
   the app never lets the CLI open a browser, and the resolved HTTP(S) link reaches the OS
   opener only from an explicit **Open docs** click. Diagnostics copies are support-safe:
   the doctor raw report masks known secret fields and URL user-info, and `unity diagnose`
