@@ -19,6 +19,7 @@ gpu = ["iced/wgpu"]
 iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", default-features = false, features = [
   "advanced",
   "crisp",
+  "markdown",
   "thread-pool",
   "vello-cpu",
   "wayland",

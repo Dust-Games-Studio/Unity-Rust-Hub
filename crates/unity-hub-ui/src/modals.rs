@@ -19,6 +19,7 @@ use crate::components::{
 };
 use crate::fonts;
 use crate::icons::{self, icon};
+use crate::markdown_view::{self, MarkdownStyle, MarkdownTone};
 use crate::theme;
 use crate::tokens::font;
 use crate::ui::{self, text};
@@ -278,9 +279,10 @@ fn tool_update_notes_ready(notes: &ToolNotesVm) -> Element<'_, UiAction> {
             for item in &release.breaking {
                 items = items.push(
                     column![
-                        text(item.text.as_str())
-                            .size(font::BODY)
-                            .font(fonts::medium()),
+                        markdown_view::view(
+                            item.text.as_str(),
+                            MarkdownStyle::new(font::BODY, 1.5, MarkdownTone::Primary).medium(),
+                        ),
                         hint(format!("{} · {}", item.section, item.reason)),
                     ]
                     .spacing(2)
@@ -367,12 +369,17 @@ fn tool_release_block(release: &ToolReleaseNotesVm) -> Element<'_, UiAction> {
 
     if release.parse_empty {
         content = content.push(
-            container(scroll(mono_wrapping(release.raw.as_str())))
-                .height(Length::Fit.max(180.0))
-                .width(Fill)
-                .padding(12)
-                .style(theme::inset)
-                .boxed(),
+            container(scroll(markdown_view::view(
+                release.raw.as_str(),
+                MarkdownStyle::new(font::MONO, 1.5, MarkdownTone::Muted)
+                    .mono_fallback()
+                    .wrap_anywhere(),
+            )))
+            .height(Length::Fit.max(180.0))
+            .width(Fill)
+            .padding(12)
+            .style(theme::inset)
+            .boxed(),
         );
     } else if release.sections.is_empty() {
         content = content.push(hint("This release has no sectioned notes."));
@@ -381,12 +388,22 @@ fn tool_release_block(release: &ToolReleaseNotesVm) -> Element<'_, UiAction> {
             let mut entries = column![].spacing(4).width(Fill);
             for entry in &section.entries {
                 entries = entries.push(
-                    text(format!("• {entry}"))
-                        .size(font::BODY)
-                        .line_height(1.5)
-                        .style(theme::muted_text)
+                    row![
+                        text("•")
+                            .size(font::BODY)
+                            .line_height(1.5)
+                            .style(theme::muted_text),
+                        container(markdown_view::view(
+                            entry.as_str(),
+                            MarkdownStyle::new(font::BODY, 1.5, MarkdownTone::Muted),
+                        ))
                         .width(Fill)
                         .boxed(),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Alignment::Start)
+                    .width(Fill)
+                    .boxed(),
                 );
             }
             content = content.push(

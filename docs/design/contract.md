@@ -453,8 +453,15 @@ The adapter side is `unity-core::changelog` plus `unity-core::docs`:
   uses a platform opener (`cmd /C start`, `open`, or `xdg-open`/`gio`/
   `sensible-browser`). No lookup ever launches a browser.
 
+Changelog entry text, the raw Markdown view, and tool release-note entries
+(including the raw fallback) render through iced's Markdown widget with the
+app's fonts, theme, link color, and selection token. Links emit
+`OpenExternalUrl`; malformed or empty parse results fall back to plain text.
+Parsed items are cached with a bounded, incremental cache.
+
 Gallery fixtures: `Changelog`, `Changelog · filter on`,
-`Changelog · docs action`, and `Changelog · docs failure`.
+`Changelog · docs action`, `Changelog · docs failure`, and
+`Changelog · markdown raw`.
 
 ## Editor maintenance contract
 
@@ -885,7 +892,10 @@ the failed job fixture that has no Retry.
   table widget stalled rendering with live data.
 - Text scaling is a user preference. Components must tolerate 100–150% text
   without clipping critical actions.
-- Changelog Markdown is displayed as plain text.
+- Changelog entries, the raw Markdown view, and tool release notes render
+  Markdown (headings, quotes, lists, task lists, code, inline code, links) with
+  the app theme; links only open through the controller's validated
+  `OpenExternalUrl` action.
 - Windows: the release binary is a GUI-subsystem app with no console, so every
   CLI child must be spawned through `unity_core::process::hidden`. Otherwise
   Windows creates a console window per invocation, and a page's read batch
