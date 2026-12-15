@@ -26,6 +26,10 @@ pub const DEFAULT_FAMILY: &str = "Inter";
 // `regular()` call.
 thread_local! {
     static FAMILY: Cell<Option<&'static str>> = const { Cell::new(None) };
+    /// The resolved regular font for the current family. Building it calls
+    /// `Family::name`, which takes iced's global interning lock; caching the
+    /// `Font` keeps that off the per-widget hot path.
+    static REGULAR_FONT: Cell<Option<Font>> = const { Cell::new(None) };
 }
 
 /// Selects the family used by every piece of regular UI text this frame.
@@ -44,6 +48,7 @@ pub fn set_family(name: &str) {
 
         if changed {
             family.set(Some(Box::leak(name.to_string().into_boxed_str())));
+            REGULAR_FONT.with(|font| font.set(None));
         }
     });
 }
@@ -57,7 +62,14 @@ pub fn family() -> &'static str {
 
 /// The app font, used for every regular label.
 pub fn regular() -> Font {
-    Font::with_family(Family::name(family()))
+    REGULAR_FONT.with(|slot| {
+        if let Some(font) = slot.get() {
+            return font;
+        }
+        let font = Font::with_family(Family::name(family()));
+        slot.set(Some(font));
+        font
+    })
 }
 
 /// Slightly heavier text: buttons, captions, badges.
@@ -92,3 +104,21 @@ pub const ALL: [&[u8]; 4] = [
     include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
     include_bytes!("../assets/fonts/lucide.ttf"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regular_font_follows_family_changes() {
+        set_family("Inter");
+        let inter = regular();
+        assert_eq!(inter.family, Family::Name("Inter"));
+        assert_eq!(regular(), inter);
+
+        set_family("Tahoma");
+        assert_eq!(regular().family, Family::Name("Tahoma"));
+
+        set_family(DEFAULT_FAMILY);
+    }
+}

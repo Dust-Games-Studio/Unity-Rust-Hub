@@ -146,6 +146,7 @@ fn font_picker(vm: &SettingsVm) -> Element<'_, UiAction> {
     .handle(icons::pick_list_handle(font::ICON_SMALL))
     .style(theme::pick_list)
     .menu_style(theme::menu)
+    .menu_height(Length::Fit.max(320.0))
     .width(Length::Fixed(ui::scaled_pixels(240.0)))
     .boxed()
 }
