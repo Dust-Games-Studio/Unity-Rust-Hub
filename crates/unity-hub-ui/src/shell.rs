@@ -53,20 +53,18 @@ pub fn view(vm: &ViewModel) -> Element<'_, UiAction> {
         .style(theme::page);
 
     let main: Element<'_, UiAction> = if let Some(toast) = &vm.shell.toast {
-        let overlay = container(
-            container(toast_view(toast))
-                .width(Length::Fixed(ui::scaled_pixels(360.0))),
-        )
-        .width(Fill)
-        .height(Fill)
-        .padding(Padding {
-            top: 0.0,
-            right: spacing::SECTION,
-            bottom: spacing::SECTION,
-            left: spacing::SECTION,
-        })
-        .align_x(iced::alignment::Horizontal::Right)
-        .align_y(iced::alignment::Vertical::Bottom);
+        let overlay =
+            container(container(toast_view(toast)).width(Length::Fixed(ui::scaled_pixels(360.0))))
+                .width(Fill)
+                .height(Fill)
+                .padding(Padding {
+                    top: 0.0,
+                    right: spacing::SECTION,
+                    bottom: spacing::SECTION,
+                    left: spacing::SECTION,
+                })
+                .align_x(iced::alignment::Horizontal::Right)
+                .align_y(iced::alignment::Vertical::Bottom);
 
         iced::widget::stack![main.boxed(), overlay]
             .width(Fill)
@@ -988,8 +986,7 @@ mod tests {
         let with = root_tree(&toast);
         assert_eq!(without.children.len(), with.children.len());
         assert_ne!(
-            without.children[2].tag,
-            with.children[2].tag,
+            without.children[2].tag, with.children[2].tag,
             "a toast must wrap the main area in an overlay stack"
         );
         assert_eq!(with.children[2].children.len(), 2);

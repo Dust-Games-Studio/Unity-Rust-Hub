@@ -71,10 +71,7 @@ pub fn install_args(options: &GhSkillInstallOptions) -> Result<Vec<String>, Unit
     if options.all {
         args.push("--all".to_string());
     }
-    args.extend([
-        "--scope".to_string(),
-        options.scope.as_str().to_string(),
-    ]);
+    args.extend(["--scope".to_string(), options.scope.as_str().to_string()]);
     if options.force {
         args.push("--force".to_string());
     }
@@ -319,7 +316,11 @@ mod tests {
     fn update_argv_is_exact() {
         assert_eq!(
             update_args(false, false),
-            ["skill".to_string(), "update".to_string(), "--all".to_string()]
+            [
+                "skill".to_string(),
+                "update".to_string(),
+                "--all".to_string()
+            ]
         );
         assert_eq!(
             update_args(true, false),

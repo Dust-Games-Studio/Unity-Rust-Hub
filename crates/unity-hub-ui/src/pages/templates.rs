@@ -8,8 +8,8 @@ use unity_hub_model::{
 };
 
 use crate::components::{
-    badge, button, caption, checkbox, divided, empty, error_text, hint, icon_button, loading,
-    mono, page_header, refresh_button, ButtonKind, PICK_LIST_PADDING,
+    badge, button, caption, checkbox, divided, empty, error_text, hint, icon_button, loading, mono,
+    page_header, refresh_button, ButtonKind, PICK_LIST_PADDING,
 };
 use crate::fonts;
 use crate::icons::{self, icon};

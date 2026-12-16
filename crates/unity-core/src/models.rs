@@ -1052,11 +1052,7 @@ impl StatusInstance {
 pub struct GhSkill {
     #[serde(default, deserialize_with = "default_string")]
     pub skill_name: String,
-    #[serde(
-        rename = "sourceURL",
-        default,
-        deserialize_with = "default_string"
-    )]
+    #[serde(rename = "sourceURL", default, deserialize_with = "default_string")]
     pub source_url: String,
     #[serde(default, deserialize_with = "default_string")]
     pub scope: String,
