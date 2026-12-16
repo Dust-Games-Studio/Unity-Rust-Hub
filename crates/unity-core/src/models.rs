@@ -1043,6 +1043,35 @@ impl StatusInstance {
     }
 }
 
+/// One installed agent skill from `gh skill list --json`.
+///
+/// `gh skill` is preview CLI surface; every field defaults so an older or newer
+/// row shape never fails the whole list. Unknown fields are preserved.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GhSkill {
+    #[serde(default, deserialize_with = "default_string")]
+    pub skill_name: String,
+    #[serde(
+        rename = "sourceURL",
+        default,
+        deserialize_with = "default_string"
+    )]
+    pub source_url: String,
+    #[serde(default, deserialize_with = "default_string")]
+    pub scope: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default, deserialize_with = "default_string")]
+    pub path: String,
+    #[serde(default, deserialize_with = "default_string")]
+    pub version: String,
+    #[serde(default, deserialize_with = "default_vec")]
+    pub agent_hosts: Vec<String>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
 /// One tracked agent-skill install from `unity skills --format json`.
 ///
 /// Every field is a plain string because the CLI sends the install path, the

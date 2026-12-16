@@ -5,6 +5,7 @@
 //! keep the raw text, and never guess a version or an account.
 
 pub mod gh;
+pub mod gh_skill;
 pub mod github;
 pub mod notes;
 pub mod unity;

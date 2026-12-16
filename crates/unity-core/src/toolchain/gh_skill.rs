@@ -1,0 +1,368 @@
+//! GitHub CLI agent-skill commands used by the Skills screen.
+//!
+//! Every invocation goes through `CommandSpec` argv (never a shell), with gh's
+//! prompts and update notifier disabled. The commands are preview CLI surface,
+//! so list parsing is permissive and token validation happens before argv.
+
+use std::path::Path;
+use std::time::Duration;
+
+use super::identity::ToolCli;
+use crate::errors::UnityError;
+use crate::models::GhSkill;
+use crate::runner::{run_raw_spec, CommandSpec};
+use crate::versions::{
+    validate_gh_skill_agent, validate_gh_skill_token, validate_gh_skill_version,
+    validate_github_repository,
+};
+
+const LIST_TIMEOUT: Duration = Duration::from_secs(20);
+const LIST_FIELDS: &str = "skillName,sourceURL,scope,pinned,path,version,agentHosts";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GhSkillScope {
+    #[default]
+    Project,
+    User,
+}
+
+impl GhSkillScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::User => "user",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GhSkillInstallOptions {
+    pub repository: String,
+    pub skill: Option<String>,
+    pub version: Option<String>,
+    pub agent: Option<String>,
+    pub scope: GhSkillScope,
+    pub all: bool,
+    pub force: bool,
+}
+
+/// Builds the exact `gh skill install` argv after validating every token.
+pub fn install_args(options: &GhSkillInstallOptions) -> Result<Vec<String>, UnityError> {
+    let repository = validate_github_repository(&options.repository)?;
+    let skill = validate_gh_skill_token(options.skill.as_deref().unwrap_or_default())?;
+    if !options.all && skill.is_none() {
+        return Err(UnityError::invalid_input(
+            "Enter a skill name or choose to install all skills.",
+        ));
+    }
+    let version = validate_gh_skill_version(options.version.as_deref().unwrap_or_default())?;
+    let agent = validate_gh_skill_agent(options.agent.as_deref().unwrap_or_default())?;
+
+    let mut args = vec!["skill".to_string(), "install".to_string(), repository];
+    if let Some(skill) = skill {
+        args.push(skill);
+    }
+    if let Some(version) = version {
+        args.extend(["--pin".to_string(), version]);
+    }
+    if let Some(agent) = agent {
+        args.extend(["--agent".to_string(), agent]);
+    }
+    if options.all {
+        args.push("--all".to_string());
+    }
+    args.extend([
+        "--scope".to_string(),
+        options.scope.as_str().to_string(),
+    ]);
+    if options.force {
+        args.push("--force".to_string());
+    }
+    Ok(args)
+}
+
+/// Builds the exact `gh skill update` argv.
+pub fn update_args(dry_run: bool, force: bool) -> Vec<String> {
+    let mut args = vec![
+        "skill".to_string(),
+        "update".to_string(),
+        "--all".to_string(),
+    ];
+    if dry_run {
+        args.push("--dry-run".to_string());
+    }
+    if force {
+        args.push("--force".to_string());
+    }
+    args
+}
+
+pub fn install_spec(
+    cli: &ToolCli,
+    options: &GhSkillInstallOptions,
+    cwd: Option<&Path>,
+) -> Result<CommandSpec, UnityError> {
+    build_spec(cli, install_args(options)?, cwd)
+}
+
+pub fn update_spec(
+    cli: &ToolCli,
+    dry_run: bool,
+    force: bool,
+    cwd: Option<&Path>,
+) -> Result<CommandSpec, UnityError> {
+    build_spec(cli, update_args(dry_run, force), cwd)
+}
+
+/// Reads every installed skill `gh skill list` reports.
+pub fn list(cli: &ToolCli, cwd: Option<&Path>) -> Result<Vec<GhSkill>, UnityError> {
+    let args = vec![
+        "skill".to_string(),
+        "list".to_string(),
+        "--json".to_string(),
+        LIST_FIELDS.to_string(),
+    ];
+    let spec = build_spec(cli, args, cwd)?;
+    let output = run_raw_spec(&spec, LIST_TIMEOUT)?;
+    if output.exit_code != Some(0) {
+        let detail = if !output.stderr.trim().is_empty() {
+            output.stderr.trim().to_string()
+        } else {
+            match output.exit_code {
+                Some(exit_code) => {
+                    format!("The command exited with code {exit_code} and wrote no error text.")
+                }
+                None => "The command was stopped before it reported a status.".to_string(),
+            }
+        };
+        let mut error =
+            UnityError::new("GH_SKILL_LIST_FAILED", "The GitHub CLI skill list failed.")
+                .with_detail(detail);
+        error.exit_code = output.exit_code;
+        return Err(error);
+    }
+    parse_skill_list(&output.stdout)
+}
+
+fn parse_skill_list(stdout: &str) -> Result<Vec<GhSkill>, UnityError> {
+    serde_json::from_str(stdout.trim()).map_err(|error| {
+        UnityError::new(
+            "UNEXPECTED_OUTPUT",
+            "The GitHub CLI skill list returned JSON the app could not read.",
+        )
+        .with_detail(error.to_string())
+    })
+}
+
+/// Normalizes a GitHub repository source URL to `owner/repo`.
+pub fn github_repo_from_source_url(url: &str) -> Option<String> {
+    let trimmed = url.trim().trim_end_matches('/');
+    let rest = if let Some(rest) = trimmed
+        .strip_prefix("https://github.com/")
+        .or_else(|| trimmed.strip_prefix("http://github.com/"))
+    {
+        rest
+    } else {
+        trimmed.strip_prefix("git@github.com:")?
+    };
+    let rest = rest.strip_suffix(".git").unwrap_or(rest);
+    validate_github_repository(rest).ok()
+}
+
+fn build_spec(
+    cli: &ToolCli,
+    args: Vec<String>,
+    cwd: Option<&Path>,
+) -> Result<CommandSpec, UnityError> {
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut spec = cli
+        .spec(&refs)?
+        .with_env("GH_PROMPT_DISABLED", "1")
+        .with_env("GH_NO_UPDATE_NOTIFIER", "1");
+    if let Some(cwd) = cwd {
+        spec = spec.with_cwd(cwd);
+    }
+    Ok(spec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_list_json_with_unknown_fields_and_defaults() {
+        let skill = parse_skill_list(
+            r#"[
+                {
+                    "skillName": "gh",
+                    "sourceURL": "https://github.com/cli/cli",
+                    "scope": "user",
+                    "pinned": false,
+                    "path": "/home/ada/.agents/skills/gh",
+                    "version": "v2.106.1",
+                    "agentHosts": ["codex", "opencode"],
+                    "extraField": 1
+                },
+                {}
+            ]"#,
+        )
+        .expect("valid list");
+
+        assert_eq!(skill.len(), 2);
+        assert_eq!(skill[0].skill_name, "gh");
+        assert_eq!(skill[0].source_url, "https://github.com/cli/cli");
+        assert_eq!(skill[0].scope, "user");
+        assert!(!skill[0].pinned);
+        assert_eq!(skill[0].path, "/home/ada/.agents/skills/gh");
+        assert_eq!(skill[0].version, "v2.106.1");
+        assert_eq!(skill[0].agent_hosts, ["codex", "opencode"]);
+        assert_eq!(
+            skill[0].extra.get("extraField"),
+            Some(&serde_json::json!(1))
+        );
+
+        assert_eq!(skill[1], GhSkill::default());
+    }
+
+    #[test]
+    fn unreadable_list_json_is_an_unexpected_output_error() {
+        let error = parse_skill_list("not json").expect_err("invalid JSON must fail");
+        assert_eq!(error.code, "UNEXPECTED_OUTPUT");
+    }
+
+    #[test]
+    fn install_argv_is_exact_and_validates_tokens() {
+        let options = GhSkillInstallOptions {
+            repository: "cli/cli".to_string(),
+            skill: Some("gh".to_string()),
+            version: Some("v2.106.1".to_string()),
+            agent: Some("opencode".to_string()),
+            scope: GhSkillScope::User,
+            all: false,
+            force: false,
+        };
+        assert_eq!(
+            install_args(&options).expect("valid args"),
+            vec![
+                "skill".to_string(),
+                "install".to_string(),
+                "cli/cli".to_string(),
+                "gh".to_string(),
+                "--pin".to_string(),
+                "v2.106.1".to_string(),
+                "--agent".to_string(),
+                "opencode".to_string(),
+                "--scope".to_string(),
+                "user".to_string(),
+            ]
+        );
+
+        let all = GhSkillInstallOptions {
+            repository: "cli/cli".to_string(),
+            skill: None,
+            version: None,
+            agent: None,
+            scope: GhSkillScope::Project,
+            all: true,
+            force: false,
+        };
+        assert_eq!(
+            install_args(&all).expect("valid all args"),
+            vec![
+                "skill".to_string(),
+                "install".to_string(),
+                "cli/cli".to_string(),
+                "--all".to_string(),
+                "--scope".to_string(),
+                "project".to_string(),
+            ]
+        );
+
+        for repository in ["--evil/repo", "owner", "owner/repo extra"] {
+            let bad = GhSkillInstallOptions {
+                repository: repository.to_string(),
+                ..options.clone()
+            };
+            assert!(
+                install_args(&bad).is_err(),
+                "repository {repository:?} must be rejected"
+            );
+        }
+
+        let bad_skill = GhSkillInstallOptions {
+            skill: Some("--force".to_string()),
+            ..options.clone()
+        };
+        assert!(install_args(&bad_skill).is_err());
+
+        let bad_version = GhSkillInstallOptions {
+            version: Some("--x".to_string()),
+            ..options.clone()
+        };
+        assert!(install_args(&bad_version).is_err());
+
+        let bad_agent = GhSkillInstallOptions {
+            agent: Some("two words".to_string()),
+            ..options.clone()
+        };
+        assert!(install_args(&bad_agent).is_err());
+
+        let no_skill = GhSkillInstallOptions {
+            skill: None,
+            all: false,
+            ..options.clone()
+        };
+        assert!(install_args(&no_skill).is_err());
+    }
+
+    #[test]
+    fn update_argv_is_exact() {
+        assert_eq!(
+            update_args(false, false),
+            ["skill".to_string(), "update".to_string(), "--all".to_string()]
+        );
+        assert_eq!(
+            update_args(true, false),
+            [
+                "skill".to_string(),
+                "update".to_string(),
+                "--all".to_string(),
+                "--dry-run".to_string()
+            ]
+        );
+        assert_eq!(
+            update_args(false, true),
+            [
+                "skill".to_string(),
+                "update".to_string(),
+                "--all".to_string(),
+                "--force".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn github_source_url_normalizes_to_owner_repo() {
+        for url in [
+            "https://github.com/cli/cli",
+            "http://github.com/cli/cli/",
+            "https://github.com/cli/cli.git",
+            "git@github.com:cli/cli.git",
+        ] {
+            assert_eq!(
+                github_repo_from_source_url(url).as_deref(),
+                Some("cli/cli"),
+                "{url}"
+            );
+        }
+        for url in [
+            "",
+            "https://gitlab.com/a/b",
+            "https://github.com/only-owner",
+            "https://github.com/a/b/c",
+            "not a url",
+        ] {
+            assert_eq!(github_repo_from_source_url(url), None, "{url}");
+        }
+    }
+}

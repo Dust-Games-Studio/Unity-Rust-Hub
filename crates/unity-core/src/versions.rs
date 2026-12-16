@@ -331,6 +331,82 @@ pub fn validate_skill_name(input: &str) -> Result<Option<String>, UnityError> {
     Ok(Some(value.to_string()))
 }
 
+/// Validates an `owner/repo` GitHub repository slug for `gh skill install`.
+pub fn validate_github_repository(input: &str) -> Result<String, UnityError> {
+    let value = input.trim();
+    let mut parts = value.split('/');
+    let owner = parts.next().unwrap_or_default();
+    let repo = parts.next().unwrap_or_default();
+    let extra = parts.next().is_some();
+    let valid_part = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('-')
+            && part
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+    };
+    if extra || !valid_part(owner) || !valid_part(repo) {
+        return Err(UnityError::invalid_input(format!(
+            "`{value}` is not a GitHub repository. Use the OWNER/REPO form."
+        )));
+    }
+    Ok(value.to_string())
+}
+
+/// Validates the optional skill positional of `gh skill install`.
+pub fn validate_gh_skill_token(input: &str) -> Result<Option<String>, UnityError> {
+    let value = input.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let valid = !value.starts_with('-')
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '/' | '-'));
+    if !valid {
+        return Err(UnityError::invalid_input(format!(
+            "`{value}` is not a valid skill name or path."
+        )));
+    }
+    Ok(Some(value.to_string()))
+}
+
+/// Validates the optional version/tag pinned for `gh skill install`.
+pub fn validate_gh_skill_version(input: &str) -> Result<Option<String>, UnityError> {
+    let value = input.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let valid = !value.starts_with('-')
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '+' | '/' | '-'));
+    if !valid {
+        return Err(UnityError::invalid_input(format!(
+            "`{value}` is not a valid skill version."
+        )));
+    }
+    Ok(Some(value.to_string()))
+}
+
+/// Validates the optional target agent of `gh skill install`.
+pub fn validate_gh_skill_agent(input: &str) -> Result<Option<String>, UnityError> {
+    let value = input.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let valid = !value.starts_with('-')
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
+    if !valid {
+        return Err(UnityError::invalid_input(format!(
+            "`{value}` is not a valid target agent id."
+        )));
+    }
+    Ok(Some(value.to_string()))
+}
+
 /// Validates a project path that must exist and be a directory.
 pub fn validate_project_path(path: &str) -> Result<std::path::PathBuf, UnityError> {
     let value = path.trim();
@@ -716,6 +792,66 @@ mod tests {
             assert!(
                 validate_archive_path(value).is_err(),
                 "{value} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_gh_skill_tokens_before_argv() {
+        assert_eq!(validate_github_repository("cli/cli").unwrap(), "cli/cli");
+        assert_eq!(
+            validate_github_repository(" vercel-labs/skills ").unwrap(),
+            "vercel-labs/skills"
+        );
+        for value in [
+            "--evil/repo",
+            "owner",
+            "owner/repo extra",
+            "owner/",
+            "/repo",
+            "owner/repo/extra",
+            "owner/-repo",
+            "owner/repo\nnext",
+        ] {
+            assert!(
+                validate_github_repository(value).is_err(),
+                "{value:?} must be rejected"
+            );
+        }
+
+        assert_eq!(validate_gh_skill_token("  ").unwrap(), None);
+        assert_eq!(
+            validate_gh_skill_token("skills/monalisa/code-review").unwrap(),
+            Some("skills/monalisa/code-review".to_string())
+        );
+        for value in ["--force", "two words", "bad\nline", "bad\u{0}"] {
+            assert!(
+                validate_gh_skill_token(value).is_err(),
+                "{value:?} must be rejected"
+            );
+        }
+
+        assert_eq!(validate_gh_skill_version("  ").unwrap(), None);
+        assert_eq!(
+            validate_gh_skill_version("v2.106.1+build.5").unwrap(),
+            Some("v2.106.1+build.5".to_string())
+        );
+        for value in ["--x", "two words", "bad\nline"] {
+            assert!(
+                validate_gh_skill_version(value).is_err(),
+                "{value:?} must be rejected"
+            );
+        }
+
+        assert_eq!(validate_gh_skill_agent(" ").unwrap(), None);
+        assert_eq!(
+            validate_gh_skill_agent("opencode").unwrap(),
+            Some("opencode".to_string())
+        );
+        for value in ["two words", "OpenCode", "bad\nline", "bad_agent"] {
+            assert!(
+                validate_gh_skill_agent(value).is_err(),
+                "{value:?} must be rejected"
             );
         }
     }
