@@ -165,6 +165,26 @@ pub enum UiAction {
     SkillProjectSelected(String),
     /// Opens the folder picker to choose a project or Git repository.
     ChooseSkillProjectFolder,
+    /// Opens the migrate/install-to-agent dialog for an installed skill row.
+    OpenSkillMigration {
+        scope: SkillScopeVm,
+        path: String,
+        migrate_to_agents: bool,
+    },
+    /// Closes the migration dialog without removing anything.
+    CloseSkillMigration,
+    /// Picks the target agent for a skill migration.
+    SkillMigrationAgentChanged(String),
+    /// Picks the target scope for a skill migration.
+    SkillMigrationScopeChanged(SkillScopeVm),
+    /// Replaces existing copies at the target (`--force`).
+    SkillMigrationForceToggled(bool),
+    /// Starts the `gh skill install` migration job.
+    ApplySkillMigration,
+    /// Confirms removal of the old skill copy after a successful migration.
+    ConfirmSkillRemoval,
+    /// Keeps the old skill copy and closes the removal confirmation.
+    KeepSkillRemoval,
     ChangelogTargetChanged(String),
     LoadChangelog,
     ToggleRawChangelog,

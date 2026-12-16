@@ -1,6 +1,6 @@
 //! Pure mapping and export helpers for the Skills screen.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use unity_core::models::GhSkill;
 use unity_core::toolchain::gh_skill::github_repo_from_source_url;
@@ -8,6 +8,7 @@ use unity_core::versions::{
     validate_gh_skill_agent, validate_gh_skill_token, validate_gh_skill_version,
     validate_github_repository,
 };
+use unity_core::UnityError;
 use unity_hub_model::{SkillExportVm, SkillRowVm, SkillScopeVm};
 
 /// True when the skill directory lives under a `.agents/skills` folder.
@@ -61,6 +62,124 @@ pub fn skill_row_vm(skill: &GhSkill, scope: SkillScopeVm) -> SkillRowVm {
         migration_hint,
         warning,
     }
+}
+
+fn skill_remove_error(message: impl Into<String>, detail: impl Into<String>) -> UnityError {
+    UnityError::new("SKILL_REMOVE_FAILED", message).with_detail(detail)
+}
+
+/// Removes the old copy of a migrated skill only after validating that the
+/// directory really is a skill directory under one of the allowed roots.
+pub fn remove_skill_directory(
+    skill_name: &str,
+    path: &Path,
+    allowed_roots: &[PathBuf],
+) -> Result<(), UnityError> {
+    let Some(name) = validate_gh_skill_token(skill_name)? else {
+        return Err(skill_remove_error(
+            "Refusing to remove a skill directory without a valid skill name.",
+            format!("Skill name: {skill_name:?}"),
+        ));
+    };
+    if !path.is_absolute() {
+        return Err(skill_remove_error(
+            "Refusing to remove a relative skill path.",
+            format!("Path: {}", path.display()),
+        ));
+    }
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| {
+        skill_remove_error(
+            "The old skill directory could not be inspected.",
+            format!("{}: {error}", path.display()),
+        )
+    })?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(skill_remove_error(
+            "Refusing to remove a symlink or non-directory skill path.",
+            format!("Path: {}", path.display()),
+        ));
+    }
+    if path.file_name().and_then(|value| value.to_str()) != Some(name.as_str()) {
+        return Err(skill_remove_error(
+            "The old skill directory name does not match the skill name.",
+            format!("Skill `{name}` does not match {}", path.display()),
+        ));
+    }
+    let has_skills_ancestor = path
+        .parent()
+        .map(|parent| {
+            parent
+                .components()
+                .any(|component| component.as_os_str() == "skills")
+        })
+        .unwrap_or(false);
+    if !has_skills_ancestor {
+        return Err(skill_remove_error(
+            "Refusing to remove a directory that is not inside a skills folder.",
+            format!("Path: {}", path.display()),
+        ));
+    }
+    let manifest = path.join("SKILL.md");
+    let manifest_metadata = std::fs::symlink_metadata(&manifest).map_err(|error| {
+        skill_remove_error(
+            "Refusing to remove a directory without a SKILL.md file.",
+            format!("{}: {error}", manifest.display()),
+        )
+    })?;
+    if manifest_metadata.file_type().is_symlink() || !manifest_metadata.is_file() {
+        return Err(skill_remove_error(
+            "Refusing to remove a skill whose SKILL.md is not a regular file.",
+            format!("Manifest: {}", manifest.display()),
+        ));
+    }
+    let canonical = std::fs::canonicalize(path).map_err(|error| {
+        skill_remove_error(
+            "The old skill directory could not be resolved.",
+            format!("{}: {error}", path.display()),
+        )
+    })?;
+    if canonical.file_name().and_then(|value| value.to_str()) != Some(name.as_str()) {
+        return Err(skill_remove_error(
+            "The resolved skill directory name does not match the skill name.",
+            format!("Resolved path: {}", canonical.display()),
+        ));
+    }
+    let canonical_has_skills_ancestor = canonical
+        .parent()
+        .map(|parent| {
+            parent
+                .components()
+                .any(|component| component.as_os_str() == "skills")
+        })
+        .unwrap_or(false);
+    if !canonical_has_skills_ancestor {
+        return Err(skill_remove_error(
+            "Refusing to remove a resolved directory outside a skills folder.",
+            format!("Resolved path: {}", canonical.display()),
+        ));
+    }
+    let mut contained = false;
+    for root in allowed_roots {
+        let Ok(canonical_root) = std::fs::canonicalize(root) else {
+            continue;
+        };
+        if canonical != canonical_root && canonical.starts_with(&canonical_root) {
+            contained = true;
+            break;
+        }
+    }
+    if !contained {
+        return Err(skill_remove_error(
+            "Refusing to remove a skill directory outside the allowed user or project root.",
+            format!("Resolved path: {}", canonical.display()),
+        ));
+    }
+    std::fs::remove_dir_all(&canonical).map_err(|error| {
+        skill_remove_error(
+            "The old skill directory could not be removed.",
+            format!("{}: {error}", canonical.display()),
+        )
+    })
 }
 
 /// Builds the copyable export block for every GitHub-backed installed skill.
@@ -434,5 +553,90 @@ mod tests {
         let row = skill_row_vm(&skill, unity_hub_model::SkillScopeVm::User);
         assert!(row.cross_agent);
         assert!(row.migration_hint.is_none());
+    }
+    #[test]
+    fn remove_skill_directory_removes_only_safe_skill_dirs() {
+        let root =
+            std::env::temp_dir().join(format!("unity-rust-hub-remove-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let skill_dir = root.join(".agents").join("skills").join("ask-matt");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(skill_dir.join("SKILL.md"), "# Ask Matt").unwrap();
+        let sibling = root.join(".agents").join("skills").join("other");
+        std::fs::create_dir_all(&sibling).unwrap();
+        std::fs::write(sibling.join("SKILL.md"), "# Other").unwrap();
+
+        remove_skill_directory("ask-matt", &skill_dir, std::slice::from_ref(&root))
+            .expect("safe skill dir removed");
+        assert!(!skill_dir.exists());
+        assert!(sibling.exists());
+
+        // Missing directory, outside root, wrong final component, missing
+        // manifest, symlink, and root itself are all refused.
+        assert_eq!(
+            remove_skill_directory("missing", &skill_dir, std::slice::from_ref(&root))
+                .expect_err("missing dir")
+                .code,
+            "SKILL_REMOVE_FAILED"
+        );
+
+        let outside = std::env::temp_dir().join(format!(
+            "unity-rust-hub-remove-outside-{}",
+            std::process::id()
+        ));
+        let outside_skill = outside.join(".agents").join("skills").join("ask-matt");
+        std::fs::create_dir_all(&outside_skill).unwrap();
+        std::fs::write(outside_skill.join("SKILL.md"), "# Outside").ok();
+        assert_eq!(
+            remove_skill_directory("ask-matt", &outside_skill, std::slice::from_ref(&root))
+                .expect_err("outside root")
+                .code,
+            "SKILL_REMOVE_FAILED"
+        );
+
+        let mismatch = root.join(".agents").join("skills").join("ask-matt-2");
+        std::fs::create_dir_all(&mismatch).unwrap();
+        std::fs::write(mismatch.join("SKILL.md"), "# Mismatch").ok();
+        assert_eq!(
+            remove_skill_directory("ask-matt", &mismatch, std::slice::from_ref(&root))
+                .expect_err("mismatched final component")
+                .code,
+            "SKILL_REMOVE_FAILED"
+        );
+
+        let no_manifest = root.join(".agents").join("skills").join("no-manifest");
+        std::fs::create_dir_all(&no_manifest).unwrap();
+        assert_eq!(
+            remove_skill_directory("no-manifest", &no_manifest, std::slice::from_ref(&root))
+                .expect_err("missing manifest")
+                .code,
+            "SKILL_REMOVE_FAILED"
+        );
+
+        #[cfg(unix)]
+        {
+            let link = root.join(".agents").join("skills").join("link");
+            std::os::unix::fs::symlink(&sibling, &link).unwrap();
+            assert_eq!(
+                remove_skill_directory("link", &link, std::slice::from_ref(&root))
+                    .expect_err("symlink refused")
+                    .code,
+                "SKILL_REMOVE_FAILED"
+            );
+            assert!(sibling.exists(), "refused symlink target must survive");
+        }
+
+        assert_eq!(
+            remove_skill_directory(
+                "skills",
+                &root.join(".agents").join("skills"),
+                std::slice::from_ref(&root)
+            )
+            .expect_err("skills folder itself refused")
+            .code,
+            "SKILL_REMOVE_FAILED"
+        );
+        std::fs::remove_dir_all(&outside).ok();
+        std::fs::remove_dir_all(&root).ok();
     }
 }

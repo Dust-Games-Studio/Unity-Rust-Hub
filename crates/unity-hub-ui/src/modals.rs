@@ -3,12 +3,12 @@ use iced::widget::{column, container, pick_list, row, space};
 use iced::{Center, Element, Fill, Length};
 
 use unity_hub_model::{
-    CheckStatus, EditorModulesVm, InstallCliVm, JobPhase, JobVm, LoadState, ModalVm,
-    ModuleOptionVm, NewProjectPreflightState, NewProjectStep, NewProjectVm, Page, PruneCandidateVm,
-    PruneEditorsVm, PruneReportVm, RemoveProjectVm, RollbackCliVm, TemplateAuthoringVm,
-    TemplateField, TemplateRowVm, Tone, ToolCommandKindVm, ToolId, ToolNotesVm, ToolReleaseNotesVm,
-    ToolUpdateModalVm, UiAction, UpgradeCloudChoice, UpgradeProjectVm, VerifyCheckVm,
-    VerifyEditorVm, VerifyResultVm,
+    CheckStatus, ConfirmSkillRemovalVm, EditorModulesVm, InstallCliVm, JobPhase, JobVm, LoadState,
+    ModalVm, ModuleOptionVm, NewProjectPreflightState, NewProjectStep, NewProjectVm, Page,
+    PruneCandidateVm, PruneEditorsVm, PruneReportVm, RemoveProjectVm, RollbackCliVm,
+    SkillMigrationVm, SkillScopeVm, TemplateAuthoringVm, TemplateField, TemplateRowVm, Tone,
+    ToolCommandKindVm, ToolId, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateModalVm, UiAction,
+    UpgradeCloudChoice, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm,
 };
 
 use crate::components::command_block;
@@ -38,6 +38,8 @@ pub fn view(modal: &ModalVm) -> Element<'_, UiAction> {
         ModalVm::PruneEditors(vm) => prune_modal(vm),
         ModalVm::VerifyEditor(vm) => verify_modal(vm),
         ModalVm::RollbackCli(vm) => rollback_cli_modal(vm),
+        ModalVm::SkillMigration(vm) => skill_migration_modal(vm),
+        ModalVm::ConfirmSkillRemoval(vm) => confirm_skill_removal_modal(vm),
     };
 
     container(iced::widget::center(card).padding(24))
@@ -2048,6 +2050,164 @@ fn rollback_cli_modal(vm: &RollbackCliVm) -> Element<'_, UiAction> {
     )
 }
 
+fn migration_scope_options(vm: &SkillMigrationVm) -> Vec<(String, bool, Option<UiAction>)> {
+    vec![
+        (
+            SkillScopeVm::Project.label().to_string(),
+            vm.scope == SkillScopeVm::Project,
+            vm.project_scope_available
+                .then_some(UiAction::SkillMigrationScopeChanged(SkillScopeVm::Project)),
+        ),
+        (
+            SkillScopeVm::User.label().to_string(),
+            vm.scope == SkillScopeVm::User,
+            Some(UiAction::SkillMigrationScopeChanged(SkillScopeVm::User)),
+        ),
+    ]
+}
+
+fn skill_migration_modal(vm: &SkillMigrationVm) -> Element<'_, UiAction> {
+    let mut header = row![
+        mono(vm.source_name.as_str()),
+        badge(vm.source_scope.label(), Tone::Neutral),
+    ]
+    .spacing(8)
+    .align_y(Center);
+    if vm.pinned {
+        header = header.push(badge("pinned", Tone::Info));
+    }
+    if !vm.version.trim().is_empty() {
+        header = header.push(mono(vm.version.as_str()));
+    }
+    if !vm.source_agents.is_empty() {
+        header = header.push(hint(format!(
+            "Current agents: {}",
+            vm.source_agents.join(", ")
+        )));
+    }
+
+    let mut source = column![header.boxed(), mono_wrapping(vm.source_path.as_str())]
+        .spacing(6)
+        .width(Fill);
+    if let Some(repository) = &vm.repository {
+        source = source.push(hint(format!("GitHub source: github.com/{repository}")));
+    } else if vm.github_backed {
+        source = source.push(hint("GitHub source metadata is unavailable."));
+    } else {
+        source = source.push(hint(
+            "Local skill directory: the migration copies it with `--from-local`.",
+        ));
+    }
+
+    let agent_picker = styled_pick_list(
+        vm.agent_options.clone(),
+        Some(vm.agent.clone()),
+        UiAction::SkillMigrationAgentChanged,
+        "Select target agent",
+    );
+
+    let mut body = column![
+        source.boxed(),
+        labelled("Target agent", agent_picker),
+        hint("`universal` installs into the cross-agent `.agents/skills` folder recommended for every compatible agent."),
+        labelled(
+            "Target scope",
+            crate::components::segmented_maybe(migration_scope_options(vm)),
+        ),
+    ]
+    .spacing(14)
+    .width(Fill);
+    if let Some(path) = &vm.project_scope_path {
+        body = body.push(hint(format!("Selected project root: {path}")));
+    }
+    if let Some(note) = &vm.project_scope_note {
+        body = body.push(hint(note.as_str()));
+    }
+    body = body.push(
+        checkbox(
+            "Replace existing copies (--force)",
+            vm.force,
+            UiAction::SkillMigrationForceToggled,
+        )
+        .boxed(),
+    );
+    body = body.push(hint("Exact command:"));
+    body = body.push(command_block(vm.command.as_str()));
+
+    if vm.job_running {
+        body = body.push(notice(
+            Tone::Info,
+            icons::LOADER,
+            text("Migrating… the job card shows the live log and Cancel.")
+                .size(font::BODY)
+                .style(theme::muted_text),
+        ));
+    }
+    if let Some(error) = &vm.error {
+        body = body.push(error_text(error));
+    }
+
+    let actions = row![
+        button("Cancel", ButtonKind::Ghost).on_press(UiAction::CloseSkillMigration),
+        button("Apply migration", ButtonKind::Primary)
+            .on_press_maybe(vm.can_apply.then_some(UiAction::ApplySkillMigration)),
+    ]
+    .spacing(8);
+
+    dialog_sized(
+        WIDE_DIALOG_WIDTH,
+        "Migrate or install skill to an agent",
+        "Runs `gh skill install` for the target agent and scope. The old copy is kept until you confirm otherwise after the job succeeds.",
+        body.boxed(),
+        actions.boxed(),
+    )
+}
+
+fn confirm_skill_removal_modal(vm: &ConfirmSkillRemovalVm) -> Element<'_, UiAction> {
+    let mut body = column![
+        notice(
+            Tone::Warning,
+            icons::TRIANGLE_ALERT,
+            text(format!(
+                "{} is now installed for {} ({} scope). The old copy at the path below still exists.",
+                vm.skill_name,
+                vm.target_agent,
+                vm.target_scope.label().to_lowercase()
+            ))
+            .size(font::BODY)
+            .line_height(1.5)
+            .style(theme::muted_text),
+        ),
+        mono_wrapping(vm.source_path.as_str()),
+        hint("Removing deletes the old skill directory from disk. Nothing is deleted until you click Remove old copy."),
+    ]
+    .spacing(16)
+    .width(Fill);
+
+    if vm.job_running {
+        body = body.push(hint(
+            "Wait for the running job to finish before removing files.",
+        ));
+    }
+    if let Some(error) = &vm.error {
+        body = body.push(error_text(error));
+    }
+
+    let actions = row![
+        button("Keep both", ButtonKind::Secondary).on_press(UiAction::KeepSkillRemoval),
+        button("Remove old copy", ButtonKind::Danger)
+            .on_press_maybe(vm.can_remove.then_some(UiAction::ConfirmSkillRemoval)),
+    ]
+    .spacing(8);
+
+    dialog(
+        "Remove the old skill copy?",
+        vm.skill_name.as_str(),
+        body.boxed(),
+        actions.boxed(),
+    )
+}
+
 fn status_line(label: impl Into<String>, tone: Tone, glyph: char) -> Element<'static, UiAction> {
     row![
         icon(glyph, font::ICON_SMALL).style(theme::tone_text(tone)),
@@ -2077,5 +2237,47 @@ fn check_status_label(status: CheckStatus) -> &'static str {
         CheckStatus::Fail => "fail",
         CheckStatus::Info => "info",
         CheckStatus::Unknown => "unknown",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_scope_disables_project_without_a_git_root() {
+        let base = SkillMigrationVm {
+            source_name: "gh".to_string(),
+            source_path: "/home/ada/.config/opencode/skills/gh".to_string(),
+            source_scope: SkillScopeVm::User,
+            source_agents: vec!["opencode".to_string()],
+            github_backed: true,
+            repository: Some("cli/cli".to_string()),
+            version: "v2.106.1".to_string(),
+            pinned: false,
+            agent: "universal".to_string(),
+            agent_options: vec!["universal".to_string(), "opencode".to_string()],
+            scope: SkillScopeVm::User,
+            project_scope_available: false,
+            project_scope_path: None,
+            project_scope_note: Some("Select a project".to_string()),
+            force: false,
+            command: "gh skill install cli/cli gh@v2.106.1 --agent universal --scope user"
+                .to_string(),
+            can_apply: true,
+            job_running: false,
+            error: None,
+        };
+        let unavailable = migration_scope_options(&base);
+        assert!(unavailable[0].2.is_none());
+        assert!(unavailable[1].1);
+        assert!(unavailable[1].2.is_some());
+
+        let mut available = base;
+        available.scope = SkillScopeVm::Project;
+        available.project_scope_available = true;
+        let enabled = migration_scope_options(&available);
+        assert!(enabled[0].1);
+        assert!(enabled[0].2.is_some());
     }
 }

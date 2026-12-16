@@ -64,7 +64,7 @@ fn user_skills_card(vm: &SkillsVm) -> Element<'_, UiAction> {
             "Reading user skills…",
             "No user-installed skills",
             "Install a skill from a GitHub repository below, or let another agent install one into a supported host.",
-            |rows| installed_rows(rows),
+            |rows| installed_rows(rows, vm.job_running),
         ),
     )
 }
@@ -130,7 +130,7 @@ fn project_skills_card(vm: &SkillsVm) -> Element<'_, UiAction> {
             "Reading project skills…",
             "No project-scope skills",
             "Project-scope skills appear from the selected project's Git root. Install one below with Project scope or let another agent install one into this repository.",
-            |rows| installed_rows(rows),
+            |rows| installed_rows(rows, vm.job_running),
         ),
     ]
     .spacing(spacing::SMALL + 2.0)
@@ -140,7 +140,7 @@ fn project_skills_card(vm: &SkillsVm) -> Element<'_, UiAction> {
     card_with("Project skills", trailing, body)
 }
 
-fn installed_rows(rows: &[SkillRowVm]) -> Element<'_, UiAction> {
+fn installed_rows(rows: &[SkillRowVm], job_running: bool) -> Element<'_, UiAction> {
     let missing = rows.iter().filter(|row| !row.github_backed).count();
     let mut body = column![].spacing(spacing::SMALL + 2.0).width(Fill);
     if missing > 0 {
@@ -154,11 +154,18 @@ fn installed_rows(rows: &[SkillRowVm]) -> Element<'_, UiAction> {
             .width(Fill),
         ));
     }
-    body = body.push(divided(rows.iter().map(skill_row).collect::<Vec<_>>()).boxed());
+    body = body.push(
+        divided(
+            rows.iter()
+                .map(|row| skill_row(row, job_running))
+                .collect::<Vec<_>>(),
+        )
+        .boxed(),
+    );
     body.boxed()
 }
 
-fn skill_row(r: &SkillRowVm) -> Element<'_, UiAction> {
+fn skill_row(r: &SkillRowVm, job_running: bool) -> Element<'_, UiAction> {
     let mut title = row![text(r.name.as_str())
         .size(font::BODY_LARGE)
         .font(fonts::semibold())]
@@ -208,6 +215,29 @@ fn skill_row(r: &SkillRowVm) -> Element<'_, UiAction> {
         );
     }
 
+    let mut actions = row![].spacing(8).align_y(Center);
+    if !r.cross_agent {
+        actions = actions.push(
+            button("Migrate to .agents", ButtonKind::Secondary).on_press_maybe(
+                (!job_running).then_some(UiAction::OpenSkillMigration {
+                    scope: r.scope_kind,
+                    path: r.path.clone(),
+                    migrate_to_agents: true,
+                }),
+            ),
+        );
+    }
+    actions = actions.push(
+        button("Install to agent…", ButtonKind::Secondary).on_press_maybe(
+            (!job_running).then_some(UiAction::OpenSkillMigration {
+                scope: r.scope_kind,
+                path: r.path.clone(),
+                migrate_to_agents: false,
+            }),
+        ),
+    );
+    details = details.push(actions.boxed());
+
     list_row(details.boxed())
 }
 
@@ -235,13 +265,30 @@ fn install_card(vm: &SkillsVm) -> Element<'_, UiAction> {
         UiAction::SkillVersionChanged,
         install.version_error.as_deref(),
     );
-    let agent = text_field(
-        "Agent (optional)",
-        "opencode, claude-code, cursor…",
-        &install.agent,
-        UiAction::SkillAgentChanged,
-        install.agent_error.as_deref(),
-    );
+    let agent_picker = pick_list(
+        Some(&install.agent),
+        install.agent_options.as_slice(),
+        |agent: &String| agent.clone(),
+    )
+    .on_select(UiAction::SkillAgentChanged)
+    .text_size(ui::font_size(font::BODY))
+    .font(fonts::regular())
+    .padding(PICK_LIST_PADDING)
+    .handle(icons::pick_list_handle(font::ICON_SMALL))
+    .style(theme::pick_list)
+    .menu_style(theme::menu)
+    .width(Fill)
+    .placeholder("Select an agent");
+    let mut agent = column![
+        text("Agent").size(font::BODY).style(theme::primary_text),
+        agent_picker,
+        hint("`universal` writes to the cross-agent `.agents/skills` folder."),
+    ]
+    .spacing(6);
+    if let Some(error) = install.agent_error.as_deref() {
+        agent = agent.push(hint(error));
+    }
+    let agent = agent.boxed();
 
     let scope_picker = segmented_maybe(scope_options(
         install.scope,

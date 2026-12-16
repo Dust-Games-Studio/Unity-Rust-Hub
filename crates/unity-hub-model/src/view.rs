@@ -292,6 +292,8 @@ pub enum ModalVm {
     PruneEditors(PruneEditorsVm),
     VerifyEditor(VerifyEditorVm),
     RollbackCli(RollbackCliVm),
+    SkillMigration(Box<SkillMigrationVm>),
+    ConfirmSkillRemoval(Box<ConfirmSkillRemovalVm>),
 }
 
 #[derive(Debug, Clone)]
@@ -809,6 +811,7 @@ pub struct SkillInstallFormVm {
     pub version: String,
     pub version_error: Option<String>,
     pub agent: String,
+    pub agent_options: Vec<String>,
     pub agent_error: Option<String>,
     pub scope: SkillScopeVm,
     pub project_scope_available: bool,
@@ -818,6 +821,43 @@ pub struct SkillInstallFormVm {
     pub force: bool,
     pub command: String,
     pub can_install: bool,
+}
+
+/// The migrate/install-to-agent dialog state.
+#[derive(Debug, Clone)]
+pub struct SkillMigrationVm {
+    pub source_name: String,
+    pub source_path: String,
+    pub source_scope: SkillScopeVm,
+    pub source_agents: Vec<String>,
+    pub github_backed: bool,
+    pub repository: Option<String>,
+    pub version: String,
+    pub pinned: bool,
+    pub agent: String,
+    pub agent_options: Vec<String>,
+    pub scope: SkillScopeVm,
+    pub project_scope_available: bool,
+    pub project_scope_path: Option<String>,
+    pub project_scope_note: Option<String>,
+    pub force: bool,
+    pub command: String,
+    pub can_apply: bool,
+    pub job_running: bool,
+    pub error: Option<UiError>,
+}
+
+/// Confirmation offered only after a successful migration, when the old copy
+/// is in a different location from the new one.
+#[derive(Debug, Clone)]
+pub struct ConfirmSkillRemovalVm {
+    pub skill_name: String,
+    pub source_path: String,
+    pub target_agent: String,
+    pub target_scope: SkillScopeVm,
+    pub can_remove: bool,
+    pub job_running: bool,
+    pub error: Option<UiError>,
 }
 
 /// The copyable export block for GitHub-backed installed skills.

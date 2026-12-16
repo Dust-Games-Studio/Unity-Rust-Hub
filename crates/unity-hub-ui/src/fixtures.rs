@@ -6,21 +6,22 @@
 use unity_hub_model::{
     ArchitectureOptionVm, BadgeVm, BreakingChangeVm, ChangelogDataVm, ChangelogEntryVm,
     ChangelogSectionVm, ChangelogVm, CheckStatus, CliChangelogVm, CliConnectionVm, CliUpdateFlowVm,
-    DiagnoseReportVm, DiagnoseTopic, DiagnosticsVm, DocsScopeVm, DoctorCheckVm, DoctorVm,
-    EditorModulesVm, EditorRowVm, EditorsVm, EntryDocsVm, EnvironmentVm, ErrorActionKind,
-    ErrorActionVm, InstallAdvancedVm, InstallCliVm, InstallEditorVm, JobPhase, JobVm, LicenseRowVm,
-    LicenseVm, LoadState, ModalVm, ModuleOptionVm, NewProjectEditorVm, NewProjectPreflightState,
-    NewProjectPreflightVm, NewProjectResultVm, NewProjectStep, NewProjectVm,
-    NotificationActionState, NotificationVm, Page, PageVm, ProcessMetricsVm, ProcessRowVm,
-    ProcessTreeNodeVm, ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm,
-    PruneEditorsVm, PruneReportVm, ReleaseRowVm, RemoveProjectVm, RollbackCliVm, SectionKind,
-    SettingsVm, ShellVm, SkillExportVm, SkillInstallFormVm, SkillProjectOptionVm, SkillProjectVm,
-    SkillRowVm, SkillScopeVm, SkillsVm, TemplateAuthoringMode, TemplateAuthoringVm,
-    TemplateDetailVm, TemplateFormVm, TemplateKindFilter, TemplateRowVm, TemplatesVm,
-    TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm,
-    ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm,
-    ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError,
-    UpgradeCloudChoice, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
+    ConfirmSkillRemovalVm, DiagnoseReportVm, DiagnoseTopic, DiagnosticsVm, DocsScopeVm,
+    DoctorCheckVm, DoctorVm, EditorModulesVm, EditorRowVm, EditorsVm, EntryDocsVm, EnvironmentVm,
+    ErrorActionKind, ErrorActionVm, InstallAdvancedVm, InstallCliVm, InstallEditorVm, JobPhase,
+    JobVm, LicenseRowVm, LicenseVm, LoadState, ModalVm, ModuleOptionVm, NewProjectEditorVm,
+    NewProjectPreflightState, NewProjectPreflightVm, NewProjectResultVm, NewProjectStep,
+    NewProjectVm, NotificationActionState, NotificationVm, Page, PageVm, ProcessMetricsVm,
+    ProcessRowVm, ProcessTreeNodeVm, ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm,
+    PruneCandidateVm, PruneEditorsVm, PruneReportVm, ReleaseRowVm, RemoveProjectVm, RollbackCliVm,
+    SectionKind, SettingsVm, ShellVm, SkillExportVm, SkillInstallFormVm, SkillMigrationVm,
+    SkillProjectOptionVm, SkillProjectVm, SkillRowVm, SkillScopeVm, SkillsVm,
+    TemplateAuthoringMode, TemplateAuthoringVm, TemplateDetailVm, TemplateFormVm,
+    TemplateKindFilter, TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone,
+    ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm,
+    ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm,
+    ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError, UpgradeCloudChoice, UpgradeProjectVm,
+    VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
 };
 
 pub struct Fixture {
@@ -405,6 +406,18 @@ pub fn all() -> Vec<Fixture> {
         Fixture {
             name: "Modal · CLI rollback BAD_ARGS",
             view_model: rollback_modal_bad_args(),
+        },
+        Fixture {
+            name: "Modal · skill migration",
+            view_model: skills_migration_modal(),
+        },
+        Fixture {
+            name: "Modal · skill migration (local)",
+            view_model: skills_migration_modal_local(),
+        },
+        Fixture {
+            name: "Modal · confirm skill removal",
+            view_model: skills_confirm_removal_modal(),
         },
         Fixture {
             name: "Toolchain update · breaking changes",
@@ -1961,7 +1974,8 @@ fn skills_install_form() -> SkillInstallFormVm {
         skill_error: None,
         version: String::new(),
         version_error: None,
-        agent: "opencode".to_string(),
+        agent: "universal".to_string(),
+        agent_options: skills_agent_options(),
         agent_error: None,
         scope: SkillScopeVm::Project,
         project_scope_available: true,
@@ -1969,9 +1983,85 @@ fn skills_install_form() -> SkillInstallFormVm {
         project_scope_note: None,
         all: false,
         force: false,
-        command: "gh skill install cli/cli gh --scope project --agent opencode".to_string(),
+        command: "gh skill install cli/cli gh --scope project --agent universal".to_string(),
         can_install: true,
     }
+}
+
+fn skills_agent_options() -> Vec<String> {
+    vec![
+        "universal".to_string(),
+        "github-copilot".to_string(),
+        "claude-code".to_string(),
+        "cursor".to_string(),
+        "codex".to_string(),
+        "antigravity2.0".to_string(),
+        "opencode".to_string(),
+    ]
+}
+
+fn skill_migration_fixture(github_backed: bool) -> ViewModel {
+    let mut vm = skills();
+    let command = if github_backed {
+        "gh skill install cli/cli gh@v2.106.1 --agent universal --scope user".to_string()
+    } else {
+        "gh skill install /home/ada/.config/opencode/skills/ask-matt ask-matt --from-local --agent universal --scope user"
+            .to_string()
+    };
+    vm.modal = Some(ModalVm::SkillMigration(Box::new(SkillMigrationVm {
+        source_name: if github_backed { "gh" } else { "ask-matt" }.to_string(),
+        source_path: if github_backed {
+            "/home/ada/.config/opencode/skills/gh".to_string()
+        } else {
+            "/home/ada/.config/opencode/skills/ask-matt".to_string()
+        },
+        source_scope: SkillScopeVm::User,
+        source_agents: vec!["opencode".to_string()],
+        github_backed,
+        repository: github_backed.then(|| "cli/cli".to_string()),
+        version: if github_backed {
+            "v2.106.1".to_string()
+        } else {
+            String::new()
+        },
+        pinned: false,
+        agent: "universal".to_string(),
+        agent_options: skills_agent_options(),
+        scope: SkillScopeVm::User,
+        project_scope_available: true,
+        project_scope_path: Some("/home/ada/Games/Orbital".to_string()),
+        project_scope_note: None,
+        force: false,
+        command,
+        can_apply: true,
+        job_running: false,
+        error: None,
+    })));
+    vm
+}
+
+fn skills_migration_modal() -> ViewModel {
+    skill_migration_fixture(true)
+}
+
+fn skills_migration_modal_local() -> ViewModel {
+    skill_migration_fixture(false)
+}
+
+fn skills_confirm_removal_modal() -> ViewModel {
+    let mut vm = skills();
+    vm.modal = Some(ModalVm::ConfirmSkillRemoval(Box::new(
+        ConfirmSkillRemovalVm {
+            skill_name: "ask-matt".to_string(),
+            source_path: "/home/ada/.config/opencode/skills/ask-matt".to_string(),
+            target_agent: "universal".to_string(),
+            target_scope: SkillScopeVm::User,
+            can_remove: true,
+            job_running: false,
+            error: None,
+        },
+    )));
+    vm
 }
 
 fn skills_user_catalog() -> Vec<SkillRowVm> {
@@ -2176,7 +2266,7 @@ fn skills_project_unavailable() -> ViewModel {
             "Select a project in a Git repository to install project-scope skills.".to_string(),
         );
         skills.install.command =
-            "gh skill install cli/cli gh --scope user --agent opencode".to_string();
+            "gh skill install cli/cli gh --scope user --agent universal".to_string();
         skills.project.selected_path = Some("/home/ada/Downloads/Scratch".to_string());
         skills.project.selected_label =
             Some("Selected folder — /home/ada/Downloads/Scratch".to_string());
