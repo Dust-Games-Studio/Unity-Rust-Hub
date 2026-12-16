@@ -416,6 +416,10 @@ pub fn all() -> Vec<Fixture> {
             view_model: skills_migration_modal_local(),
         },
         Fixture {
+            name: "Modal · skill migration running",
+            view_model: skills_migration_modal_running(),
+        },
+        Fixture {
             name: "Modal · confirm skill removal",
             view_model: skills_confirm_removal_modal(),
         },
@@ -2046,6 +2050,15 @@ fn skills_migration_modal() -> ViewModel {
 
 fn skills_migration_modal_local() -> ViewModel {
     skill_migration_fixture(false)
+}
+
+fn skills_migration_modal_running() -> ViewModel {
+    let mut vm = skill_migration_fixture(true);
+    if let Some(ModalVm::SkillMigration(migration)) = &mut vm.modal {
+        migration.job_running = true;
+        migration.can_apply = false;
+    }
+    vm
 }
 
 fn skills_confirm_removal_modal() -> ViewModel {

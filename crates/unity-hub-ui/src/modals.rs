@@ -2051,17 +2051,18 @@ fn rollback_cli_modal(vm: &RollbackCliVm) -> Element<'_, UiAction> {
 }
 
 fn migration_scope_options(vm: &SkillMigrationVm) -> Vec<(String, bool, Option<UiAction>)> {
+    let enabled = !vm.job_running;
     vec![
         (
             SkillScopeVm::Project.label().to_string(),
             vm.scope == SkillScopeVm::Project,
-            vm.project_scope_available
+            (enabled && vm.project_scope_available)
                 .then_some(UiAction::SkillMigrationScopeChanged(SkillScopeVm::Project)),
         ),
         (
             SkillScopeVm::User.label().to_string(),
             vm.scope == SkillScopeVm::User,
-            Some(UiAction::SkillMigrationScopeChanged(SkillScopeVm::User)),
+            enabled.then_some(UiAction::SkillMigrationScopeChanged(SkillScopeVm::User)),
         ),
     ]
 }
@@ -2099,12 +2100,29 @@ fn skill_migration_modal(vm: &SkillMigrationVm) -> Element<'_, UiAction> {
         ));
     }
 
-    let agent_picker = styled_pick_list(
-        vm.agent_options.clone(),
-        Some(vm.agent.clone()),
-        UiAction::SkillMigrationAgentChanged,
-        "Select target agent",
-    );
+    let agent_picker: Element<'_, UiAction> = if vm.job_running {
+        pick_list(
+            Some(vm.agent.clone()),
+            vm.agent_options.clone(),
+            |option: &String| option.clone(),
+        )
+        .text_size(ui::font_size(font::BODY))
+        .font(fonts::regular())
+        .padding(PICK_LIST_PADDING)
+        .handle(icons::pick_list_handle(font::ICON_SMALL))
+        .style(theme::pick_list)
+        .menu_style(theme::menu)
+        .width(Fill)
+        .placeholder("Select target agent")
+        .boxed()
+    } else {
+        styled_pick_list(
+            vm.agent_options.clone(),
+            Some(vm.agent.clone()),
+            UiAction::SkillMigrationAgentChanged,
+            "Select target agent",
+        )
+    };
 
     let mut body = column![
         source.boxed(),
@@ -2123,14 +2141,24 @@ fn skill_migration_modal(vm: &SkillMigrationVm) -> Element<'_, UiAction> {
     if let Some(note) = &vm.project_scope_note {
         body = body.push(hint(note.as_str()));
     }
-    body = body.push(
+    let force_control: Element<'_, UiAction> = if vm.job_running {
+        iced::widget::checkbox(vm.force)
+            .label("Replace existing copies (--force)")
+            .size(16)
+            .spacing(12)
+            .text_size(ui::font_size(font::BODY))
+            .font(fonts::regular())
+            .style(theme::checkbox)
+            .boxed()
+    } else {
         checkbox(
             "Replace existing copies (--force)",
             vm.force,
             UiAction::SkillMigrationForceToggled,
         )
-        .boxed(),
-    );
+        .boxed()
+    };
+    body = body.push(force_control);
     body = body.push(hint("Exact command:"));
     body = body.push(command_block(vm.command.as_str()));
 
@@ -2148,7 +2176,8 @@ fn skill_migration_modal(vm: &SkillMigrationVm) -> Element<'_, UiAction> {
     }
 
     let actions = row![
-        button("Cancel", ButtonKind::Ghost).on_press(UiAction::CloseSkillMigration),
+        button("Cancel", ButtonKind::Ghost)
+            .on_press_maybe((!vm.job_running).then_some(UiAction::CloseSkillMigration)),
         button("Apply migration", ButtonKind::Primary)
             .on_press_maybe(vm.can_apply.then_some(UiAction::ApplySkillMigration)),
     ]
@@ -2279,5 +2308,10 @@ mod tests {
         let enabled = migration_scope_options(&available);
         assert!(enabled[0].1);
         assert!(enabled[0].2.is_some());
+
+        let mut running = available;
+        running.job_running = true;
+        let blocked = migration_scope_options(&running);
+        assert!(blocked.iter().all(|option| option.2.is_none()));
     }
 }

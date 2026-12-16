@@ -120,7 +120,10 @@ pub struct PendingSkillMigration {
     pub source_agents: Vec<String>,
     pub target_agent: String,
     pub target_scope: SkillScopeVm,
+    /// Root used to validate deletion of the source copy.
     pub allowed_root: PathBuf,
+    /// Root for the target scope, used to detect destination overlap.
+    pub target_root: PathBuf,
 }
 
 #[derive(Debug, Clone)]
@@ -1191,7 +1194,7 @@ pub enum Message {
     DiagnoseAcceleratorLoaded(Result<String, UnityError>),
     DiagnoseUpdateLoaded(Result<String, UnityError>),
     SkillUserListLoaded(Result<Vec<GhSkill>, UnityError>),
-    SkillProjectListLoaded(Result<Vec<GhSkill>, UnityError>),
+    SkillProjectListLoaded(Option<PathBuf>, Result<Vec<GhSkill>, UnityError>),
     SkillProjectFolderPicked(Option<PathBuf>),
     PruneLoaded(Result<PruneReport, UnityError>),
     VerifyLoaded(Result<EditorVerifyRead, UnityError>),
@@ -2142,7 +2145,10 @@ impl App {
                 }
                 Task::none()
             }
-            Message::SkillProjectListLoaded(result) => {
+            Message::SkillProjectListLoaded(request_root, result) => {
+                if request_root.as_deref() != self.active_skill_project_git_root().as_deref() {
+                    return Task::none();
+                }
                 match result {
                     Ok(rows) => {
                         self.skill_project_rows.succeeded(rows);
@@ -2168,6 +2174,9 @@ impl App {
                 migrate_to_agents,
             } => self.open_skill_migration(scope, &path, migrate_to_agents),
             Message::CloseSkillMigration => {
+                if self.job_running() && matches!(self.modal, Modal::SkillMigration(_)) {
+                    return Task::none();
+                }
                 if matches!(self.modal, Modal::SkillMigration(_)) {
                     self.modal = Modal::None;
                 }
@@ -2175,29 +2184,36 @@ impl App {
                 Task::none()
             }
             Message::SkillMigrationAgentChanged(agent) => {
-                if let Modal::SkillMigration(state) = &mut self.modal {
-                    state.agent = agent;
-                    state.error = None;
-                }
-                Task::none()
-            }
-            Message::SkillMigrationScopeChanged(scope) => {
-                if let Modal::SkillMigration(state) = &mut self.modal {
-                    if scope == SkillScopeVm::Project && self.skill_project_git_root.is_none() {
-                        state.error = Some(UnityError::invalid_input(
-                            "Select a project in a Git repository before migrating to project scope.",
-                        ));
-                    } else {
-                        state.scope = scope;
+                if !self.job_running() {
+                    if let Modal::SkillMigration(state) = &mut self.modal {
+                        state.agent = agent;
                         state.error = None;
                     }
                 }
                 Task::none()
             }
+            Message::SkillMigrationScopeChanged(scope) => {
+                if !self.job_running() {
+                    let project_available = self.active_skill_project_git_root().is_some();
+                    if let Modal::SkillMigration(state) = &mut self.modal {
+                        if scope == SkillScopeVm::Project && !project_available {
+                            state.error = Some(UnityError::invalid_input(
+                                "Select a project in a Git repository before migrating to project scope.",
+                            ));
+                        } else {
+                            state.scope = scope;
+                            state.error = None;
+                        }
+                    }
+                }
+                Task::none()
+            }
             Message::SkillMigrationForceToggled(value) => {
-                if let Modal::SkillMigration(state) = &mut self.modal {
-                    state.force = value;
-                    state.error = None;
+                if !self.job_running() {
+                    if let Modal::SkillMigration(state) = &mut self.modal {
+                        state.force = value;
+                        state.error = None;
+                    }
                 }
                 Task::none()
             }
@@ -2921,6 +2937,9 @@ impl App {
                 )
             }
             Message::CloseModal => {
+                if self.job_running() && matches!(self.modal, Modal::SkillMigration(_)) {
+                    return Task::none();
+                }
                 self.modal = Modal::None;
                 self.pending_skill_migration = None;
                 self.prune_confirmed = false;
@@ -4387,8 +4406,14 @@ impl App {
                 load_skill_list_scoped(GhSkillScope::User, None)
             }
             RetryRequest::Read(ReadKind::SkillProjectList) => {
-                self.skill_project_rows.begin();
-                load_skill_list_scoped(GhSkillScope::Project, self.skill_project_git_root.clone())
+                if let Some(root) = self.active_skill_project_git_root() {
+                    self.skill_project_rows.begin();
+                    load_skill_list_scoped(GhSkillScope::Project, Some(root))
+                } else {
+                    self.skill_project_rows = Loadable::default();
+                    self.clear_retry(ReadKind::SkillProjectList);
+                    Task::none()
+                }
             }
             RetryRequest::Read(ReadKind::Prune) => {
                 self.prune.begin();
@@ -4952,13 +4977,14 @@ impl App {
             self.skill_user_rows.begin();
             tasks.push(load_skill_list_scoped(GhSkillScope::User, None));
         }
-        if let Some(root) = self.skill_project_git_root.clone() {
+        if let Some(root) = self.active_skill_project_git_root() {
             if self.skill_project_rows.should_start(force) {
                 self.skill_project_rows.begin();
                 tasks.push(load_skill_list_scoped(GhSkillScope::Project, Some(root)));
             }
         } else {
             self.skill_project_rows = Loadable::default();
+            self.clear_retry(ReadKind::SkillProjectList);
         }
         Task::batch(tasks)
     }
@@ -4974,6 +5000,7 @@ impl App {
         self.skill_project_path = Some(path.clone());
         self.skill_project_git_root = git_repo_root(&path);
         self.skill_project_rows = Loadable::default();
+        self.clear_retry(ReadKind::SkillProjectList);
         self.load_skills_page(false)
     }
 
@@ -5036,7 +5063,7 @@ impl App {
                 skill: state.source_name.clone(),
             }
         };
-        if state.scope == SkillScopeVm::Project && self.skill_project_git_root.is_none() {
+        if state.scope == SkillScopeVm::Project && self.active_skill_project_git_root().is_none() {
             return Err(UnityError::invalid_input(
                 "Select a project in a Git repository before migrating to project scope.",
             ));
@@ -5090,7 +5117,11 @@ impl App {
             }
         };
         let allowed_root = match state.source_scope {
-            SkillScopeVm::Project => self.skill_project_git_root.clone().unwrap_or_default(),
+            SkillScopeVm::Project => self.active_skill_project_git_root().unwrap_or_default(),
+            SkillScopeVm::User => dirs::home_dir().unwrap_or_default(),
+        };
+        let target_root = match target_scope {
+            SkillScopeVm::Project => self.active_skill_project_git_root().unwrap_or_default(),
             SkillScopeVm::User => dirs::home_dir().unwrap_or_default(),
         };
         let pending = PendingSkillMigration {
@@ -5101,6 +5132,7 @@ impl App {
             target_agent: options.agent.clone().unwrap_or_default(),
             target_scope,
             allowed_root,
+            target_root,
         };
         if let Modal::SkillMigration(open) = &mut self.modal {
             open.error = None;
@@ -5200,7 +5232,7 @@ impl App {
             },
             Err(_) => "gh skill install …".to_string(),
         };
-        let project_scope_available = self.skill_project_git_root.is_some();
+        let project_scope_available = self.active_skill_project_git_root().is_some();
         let project_scope_note = (!project_scope_available).then(|| {
             "Select a project in a Git repository to migrate to project scope.".to_string()
         });
@@ -5218,8 +5250,7 @@ impl App {
             scope: state.scope,
             project_scope_available,
             project_scope_path: self
-                .skill_project_git_root
-                .as_ref()
+                .active_skill_project_git_root()
                 .map(|path| path.display().to_string()),
             project_scope_note,
             force: state.force,
@@ -5243,15 +5274,22 @@ impl App {
         }
     }
 
+    fn active_skill_project_git_root(&self) -> Option<PathBuf> {
+        match &self.skill_project_path {
+            Some(path) if !path.is_dir() => None,
+            _ => self.skill_project_git_root.clone(),
+        }
+    }
+
     fn skill_scope_cwd(&self, scope: SkillScopeVm) -> Option<PathBuf> {
         match scope {
-            SkillScopeVm::Project => self.skill_project_git_root.clone(),
+            SkillScopeVm::Project => self.active_skill_project_git_root(),
             SkillScopeVm::User => dirs::home_dir(),
         }
     }
 
     fn skill_update_cwd(&self) -> Option<PathBuf> {
-        self.skill_project_git_root.clone().or_else(dirs::home_dir)
+        self.active_skill_project_git_root().or_else(dirs::home_dir)
     }
 
     fn skill_project_options_vm(&self) -> Vec<SkillProjectOptionVm> {
@@ -5290,8 +5328,7 @@ impl App {
                         label: format!("Selected folder — {selected}"),
                         path: selected,
                         git_root: self
-                            .skill_project_git_root
-                            .as_ref()
+                            .active_skill_project_git_root()
                             .map(|root| root.display().to_string()),
                         registered: false,
                     },
@@ -5303,15 +5340,17 @@ impl App {
 
     /// Builds the validated install options without spawning anything.
     fn skill_install_options(&self) -> Result<GhSkillInstallOptions, UnityError> {
-        let scope = match self.skill_scope {
+        let scope_vm = if self.skill_scope == SkillScopeVm::Project
+            && self.active_skill_project_git_root().is_none()
+        {
+            SkillScopeVm::User
+        } else {
+            self.skill_scope
+        };
+        let scope = match scope_vm {
             SkillScopeVm::Project => GhSkillScope::Project,
             SkillScopeVm::User => GhSkillScope::User,
         };
-        if scope == GhSkillScope::Project && self.skill_project_git_root.is_none() {
-            return Err(UnityError::invalid_input(
-                "Project scope needs a Git repository context. Launch the Hub from a Git repository or choose User scope.",
-            ));
-        }
         let options = GhSkillInstallOptions {
             repository: self.skill_repo_input.trim().to_string(),
             skill: trimmed_option(&self.skill_name_input),
@@ -5376,7 +5415,8 @@ impl App {
 
     fn skills_vm(&self) -> SkillsVm {
         let job_running = self.job_running();
-        let project_scope_available = self.skill_project_git_root.is_some();
+        let active_project_root = self.active_skill_project_git_root();
+        let project_scope_available = active_project_root.is_some();
         let project_scope_note = (!project_scope_available).then(|| {
             "Select a project in a Git repository to install project-scope skills.".to_string()
         });
@@ -5459,13 +5499,12 @@ impl App {
                 .map(|option| option.label.clone())
                 .unwrap_or_else(|| format!("Selected folder — {selected}"))
         });
-        let project_git_root = self
-            .skill_project_git_root
+        let project_git_root = active_project_root
             .as_ref()
             .map(|path| path.display().to_string());
-        let project_note = match (&self.skill_project_path, &self.skill_project_git_root) {
+        let project_note = match (&self.skill_project_path, &active_project_root) {
             (None, _) => Some("Choose a project or folder to inspect project-scope skills.".to_string()),
-            (Some(path), None) if !path.is_dir() => Some(format!(
+            (Some(path), _) if !path.is_dir() => Some(format!(
                 "The selected folder no longer exists: {}",
                 path.display()
             )),
@@ -5476,7 +5515,7 @@ impl App {
             _ => None,
         };
         let update_cwd_note = self.skill_update_cwd().map(|cwd| {
-            if self.skill_project_git_root.is_some() {
+            if active_project_root.is_some() {
                 format!("Runs in selected project root {}", cwd.display())
             } else {
                 format!("Runs in {} (user skills only)", cwd.display())
@@ -8125,22 +8164,60 @@ fn same_skill_path(left: &Path, right: &Path) -> bool {
     }
 }
 
+/// Agents documented by `gh skill install --help` as sharing `.agents/skills`
+/// (with `universal` always targeting it). Used only to recognise a possible
+/// same-destination overwrite, never as the removal authority.
+fn agent_uses_agents_folder(agent: &str) -> bool {
+    matches!(
+        agent,
+        "universal"
+            | "github-copilot"
+            | "cursor"
+            | "codex"
+            | "gemini-cli"
+            | "antigravity"
+            | "antigravity-cli"
+            | "antigravity2.0"
+            | "amp"
+            | "cline"
+            | "opencode"
+            | "warp"
+    )
+}
+
 fn should_offer_skill_removal(pending: &PendingSkillMigration) -> bool {
-    let different_location = pending.target_scope != pending.source_scope
-        || !pending
-            .source_agents
-            .iter()
-            .any(|agent| agent == &pending.target_agent);
-    if !different_location {
-        return false;
-    }
     let source = &pending.source_path;
     if !source.is_dir() || !source.join("SKILL.md").is_file() {
         return false;
     }
-    if pending.target_agent == "universal" {
+    let source_contained = std::fs::canonicalize(source)
+        .ok()
+        .zip(std::fs::canonicalize(&pending.allowed_root).ok())
+        .is_some_and(|(source, root)| source != root && source.starts_with(&root));
+    if !source_contained {
+        return false;
+    }
+    let source_is_agents = skills::is_agents_folder_path(&source.to_string_lossy());
+    if pending.target_scope == pending.source_scope {
+        // Same-scope destinations are safe to remove only when the metadata
+        // proves the target agent does not share the source location and the
+        // target is known to install into the cross-agent `.agents` folder.
+        if pending.source_agents.is_empty()
+            || pending
+                .source_agents
+                .iter()
+                .any(|agent| agent == &pending.target_agent)
+            || source_is_agents
+            || !agent_uses_agents_folder(&pending.target_agent)
+        {
+            return false;
+        }
+    } else if same_skill_path(&pending.allowed_root, &pending.target_root) {
+        return false;
+    }
+    if agent_uses_agents_folder(&pending.target_agent) {
         let destination = pending
-            .allowed_root
+            .target_root
             .join(".agents")
             .join("skills")
             .join(&pending.source_name);
@@ -9183,6 +9260,9 @@ fn load_environment(cli: UnityCli) -> Task<Message> {
 }
 
 fn load_skill_list_scoped(scope: GhSkillScope, cwd: Option<PathBuf>) -> Task<Message> {
+    let request_root = (scope == GhSkillScope::Project)
+        .then(|| cwd.clone())
+        .flatten();
     Task::perform(
         run_blocking(move || {
             let cli = ToolCli { name: "gh" };
@@ -9190,7 +9270,7 @@ fn load_skill_list_scoped(scope: GhSkillScope, cwd: Option<PathBuf>) -> Task<Mes
         }),
         move |result| match scope {
             GhSkillScope::User => Message::SkillUserListLoaded(result),
-            GhSkillScope::Project => Message::SkillProjectListLoaded(result),
+            GhSkillScope::Project => Message::SkillProjectListLoaded(request_root.clone(), result),
         },
     )
 }
@@ -13149,8 +13229,9 @@ mod tests {
         assert!(skills.install.project_scope_note.is_some());
         assert_eq!(skills.install.scope, SkillScopeVm::User);
 
-        app.skill_project_path = Some(PathBuf::from("/home/ada/Games/Orbital"));
-        app.skill_project_git_root = Some(PathBuf::from("/home/ada/Games/Orbital"));
+        let repo = temp_git_repo("scope");
+        app.skill_project_path = Some(repo.clone());
+        app.skill_project_git_root = Some(repo.clone());
         app.skill_scope = SkillScopeVm::Project;
         let vm = app.view_model();
         let PageVm::Skills(skills) = &vm.page else {
@@ -13159,6 +13240,7 @@ mod tests {
         assert!(skills.install.project_scope_available);
         assert!(skills.install.project_scope_note.is_none());
         assert_eq!(skills.install.scope, SkillScopeVm::Project);
+        std::fs::remove_dir_all(repo).ok();
     }
 
     #[test]
@@ -13653,7 +13735,11 @@ mod tests {
         let vm = app.skills_vm();
         assert!(!vm.install.project_scope_available);
         assert!(vm.install.project_scope_note.is_some());
-        assert!(app.skill_install_options().is_err());
+        assert_eq!(vm.install.scope, SkillScopeVm::User);
+        let options = app
+            .skill_install_options()
+            .expect("install must use the displayed User fallback");
+        assert_eq!(options.scope, GhSkillScope::User);
         std::fs::remove_dir_all(repo).ok();
     }
 
@@ -13871,6 +13957,11 @@ mod tests {
                 target_agent: target_agent.to_string(),
                 target_scope,
                 allowed_root: root.clone(),
+                target_root: if target_scope == SkillScopeVm::Project {
+                    root.join("project-root")
+                } else {
+                    root.clone()
+                },
             }
         };
         assert!(!should_offer_skill_removal(&pending(
@@ -13902,7 +13993,31 @@ mod tests {
             "the universal destination must never delete itself"
         );
 
+        let mut empty_hosts = pending(&[], "opencode", SkillScopeVm::User);
+        empty_hosts.source_path = open_dir.clone();
+        assert!(
+            !should_offer_skill_removal(&empty_hosts),
+            "untrusted/empty agent metadata must suppress same-scope removal"
+        );
+
         let repo = temp_git_repo("migration-options");
+        let project_agents = repo.join(".agents").join("skills").join("foo");
+        std::fs::create_dir_all(&project_agents).unwrap();
+        std::fs::write(project_agents.join("SKILL.md"), "# Foo").unwrap();
+        let project_shared = PendingSkillMigration {
+            source_name: "foo".to_string(),
+            source_path: project_agents,
+            source_scope: SkillScopeVm::Project,
+            source_agents: vec!["universal".to_string()],
+            target_agent: "opencode".to_string(),
+            target_scope: SkillScopeVm::Project,
+            allowed_root: repo.clone(),
+            target_root: repo.clone(),
+        };
+        assert!(
+            !should_offer_skill_removal(&project_shared),
+            "shared project .agents destinations must never be deleted"
+        );
         let mut app = connected_app("1.0.0-beta.17");
         app.page = Page::Skills;
         app.skill_project_path = Some(repo.clone());
@@ -13966,6 +14081,7 @@ mod tests {
             target_agent: "universal".to_string(),
             target_scope: SkillScopeVm::User,
             allowed_root: root.clone(),
+            target_root: root.clone(),
         });
 
         let _ = app.handle_finished_job(
@@ -14021,6 +14137,7 @@ mod tests {
             target_agent: "universal".to_string(),
             target_scope: SkillScopeVm::User,
             allowed_root: root.clone(),
+            target_root: root.clone(),
         });
         let _ = app.handle_finished_job(
             "gh-skill-migrate".to_string(),
@@ -14059,5 +14176,156 @@ mod tests {
         assert!(outside_skill.exists());
         std::fs::remove_dir_all(outside).ok();
         std::fs::remove_dir_all(&root).ok();
+    }
+    #[test]
+    fn selected_project_disappearing_shows_a_note_and_disables_project_scope() {
+        let repo = temp_git_repo("disappear");
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.skill_project_initialized = true;
+        app.skill_project_path = Some(repo.clone());
+        app.skill_project_git_root = Some(repo.clone());
+        std::fs::remove_dir_all(&repo).unwrap();
+
+        let vm = app.skills_vm();
+        assert!(
+            vm.project
+                .note
+                .as_deref()
+                .is_some_and(|note| note.contains("no longer exists")),
+            "disappeared selected project must explain itself: {:?}",
+            vm.project.note
+        );
+        assert!(vm.project.git_root.is_none());
+        assert!(!vm.install.project_scope_available);
+        assert_eq!(vm.install.scope, SkillScopeVm::User);
+    }
+
+    #[test]
+    fn running_migration_job_disables_modal_edits_and_close() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.modal = Modal::SkillMigration(Box::new(SkillMigrationState {
+            source_scope: SkillScopeVm::User,
+            source_path: PathBuf::from("/home/ada/.config/opencode/skills/ask-matt"),
+            source_name: "ask-matt".to_string(),
+            source_agents: vec!["opencode".to_string()],
+            github_backed: false,
+            repository: None,
+            version: String::new(),
+            pinned: false,
+            agent: "universal".to_string(),
+            scope: SkillScopeVm::User,
+            force: false,
+            error: None,
+        }));
+        app.pending_skill_migration = Some(PendingSkillMigration {
+            source_name: "ask-matt".to_string(),
+            source_path: PathBuf::from("/home/ada/.config/opencode/skills/ask-matt"),
+            source_scope: SkillScopeVm::User,
+            source_agents: vec!["opencode".to_string()],
+            target_agent: "universal".to_string(),
+            target_scope: SkillScopeVm::User,
+            allowed_root: PathBuf::from("/home/ada"),
+            target_root: PathBuf::from("/home/ada"),
+        });
+        app.active_job = Some(ActiveJob {
+            kind: "gh-skill-migrate".to_string(),
+            ..active_job()
+        });
+
+        let vm = app.skills_vm();
+        let _ = vm;
+        let modal = app.modal_vm().expect("migration modal");
+        let ModalVm::SkillMigration(migration) = modal else {
+            panic!("expected migration modal");
+        };
+        assert!(migration.job_running);
+        assert!(!migration.can_apply);
+
+        let _ = app.update(Message::SkillMigrationAgentChanged("opencode".to_string()));
+        let _ = app.update(Message::SkillMigrationForceToggled(true));
+        let _ = app.update(Message::SkillMigrationScopeChanged(SkillScopeVm::Project));
+        let _ = app.update(Message::CloseSkillMigration);
+        let _ = app.update(Message::CloseModal);
+        assert!(matches!(&app.modal, Modal::SkillMigration(state)
+            if state.agent == "universal" && !state.force && state.scope == SkillScopeVm::User));
+        assert!(app.pending_skill_migration.is_some());
+    }
+    #[test]
+    fn stale_project_results_are_ignored_and_retry_requires_a_git_root() {
+        let old_repo = temp_git_repo("stale-old");
+        let new_repo = temp_git_repo("stale-new");
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.skill_project_initialized = true;
+        app.skill_project_path = Some(new_repo.clone());
+        app.skill_project_git_root = Some(new_repo.clone());
+
+        let _ = app.update(Message::SkillProjectListLoaded(
+            Some(old_repo.clone()),
+            Ok(vec![GhSkill {
+                skill_name: "wrong-project".to_string(),
+                scope: "project".to_string(),
+                ..GhSkill::default()
+            }]),
+        ));
+        assert!(
+            app.skill_project_rows.data.is_none(),
+            "a result for the previous project must be ignored"
+        );
+
+        let _ = app.update(Message::SkillProjectListLoaded(
+            Some(new_repo.clone()),
+            Ok(vec![GhSkill {
+                skill_name: "right-project".to_string(),
+                scope: "project".to_string(),
+                ..GhSkill::default()
+            }]),
+        ));
+        assert_eq!(
+            app.skill_project_rows
+                .data
+                .as_ref()
+                .and_then(|rows| rows.first())
+                .map(|row| row.skill_name.as_str()),
+            Some("right-project")
+        );
+
+        let non_git = std::env::temp_dir().join(format!(
+            "unity-rust-hub-skill-nongit-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&non_git).unwrap();
+        app.skill_project_rows.error = Some(UnityError::new("TIMEOUT", "Slow read."));
+        app.note_read_failed(ReadKind::SkillProjectList);
+        let _ = app.update(Message::SkillProjectFolderPicked(Some(non_git.clone())));
+        assert!(app.skill_project_git_root.is_none());
+        assert!(
+            !app.retry_targets
+                .contains_key(ReadKind::SkillProjectList.id()),
+            "switching projects clears the stale project retry target"
+        );
+        assert!(!app.skill_project_rows.loading);
+
+        app.skill_project_rows.error = Some(UnityError::new("TIMEOUT", "Slow read."));
+        app.note_read_failed(ReadKind::SkillProjectList);
+        let retry = ErrorActionVm {
+            label: "Retry".to_string(),
+            command: None,
+            kind: ErrorActionKind::Retry("read:skill-project-list".to_string()),
+        };
+        let _ = app.update(Message::RunErrorAction(retry));
+        assert!(
+            !app.skill_project_rows.loading,
+            "project retry must not run without a selected Git root"
+        );
+        assert!(app.skill_project_rows.data.is_none());
+        assert!(!app
+            .retry_targets
+            .contains_key(ReadKind::SkillProjectList.id()));
+        std::fs::remove_dir_all(&non_git).ok();
+        std::fs::remove_dir_all(old_repo).ok();
+        std::fs::remove_dir_all(new_repo).ok();
     }
 }
