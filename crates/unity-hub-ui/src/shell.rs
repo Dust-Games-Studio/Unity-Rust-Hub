@@ -2,7 +2,7 @@ use iced::widget::operation::Animation;
 use iced::widget::scrollable::{AbsoluteOffset, Action, Scroll, Source, Viewport};
 use iced::widget::Widget as _;
 use iced::widget::{button, column, container, row, space, Id as WidgetId};
-use iced::{Center, Element, Fill, Padding};
+use iced::{Center, Element, Fill, Length, Padding};
 
 use unity_hub_model::{
     CliConnectionVm, JobPhase, JobVm, NotificationActionState, NotificationVm, Page, ToastVm, Tone,
@@ -17,7 +17,7 @@ use crate::icons::{self, icon};
 use crate::pages;
 use crate::theme;
 use crate::tokens::{font, spacing};
-use crate::ui::text;
+use crate::ui::{self, text};
 
 const SIDEBAR_WIDTH: f32 = 228.0;
 const RAIL_WIDTH: f32 = 320.0;
@@ -36,13 +36,10 @@ pub fn view(vm: &ViewModel) -> Element<'_, UiAction> {
         content = content.push(job_view(job));
     }
 
-    let mut body = column![].spacing(spacing::SECTION).width(Fill).height(Fill);
-
-    if let Some(toast) = &vm.shell.toast {
-        body = body.push(toast_view(toast));
-    }
-
-    body = body.push(scroll(content.boxed()).height(Fill).width(Fill).boxed());
+    let body = column![scroll(content.boxed()).height(Fill).width(Fill).boxed()]
+        .spacing(spacing::SECTION)
+        .width(Fill)
+        .height(Fill);
 
     let main = container(body)
         .width(Fill)
@@ -54,6 +51,30 @@ pub fn view(vm: &ViewModel) -> Element<'_, UiAction> {
             left: spacing::PAGE_X,
         })
         .style(theme::page);
+
+    let main: Element<'_, UiAction> = if let Some(toast) = &vm.shell.toast {
+        let overlay = container(
+            container(toast_view(toast))
+                .width(Length::Fixed(ui::scaled_pixels(360.0))),
+        )
+        .width(Fill)
+        .height(Fill)
+        .padding(Padding {
+            top: 0.0,
+            right: spacing::SECTION,
+            bottom: spacing::SECTION,
+            left: spacing::SECTION,
+        })
+        .align_x(iced::alignment::Horizontal::Right)
+        .align_y(iced::alignment::Vertical::Bottom);
+
+        iced::widget::stack![main.boxed(), overlay]
+            .width(Fill)
+            .height(Fill)
+            .boxed()
+    } else {
+        main.boxed()
+    };
 
     let mut root = row![sidebar(vm), vertical_line(), main]
         .height(Fill)
@@ -938,5 +959,45 @@ mod tests {
                 job.phase
             );
         }
+    }
+
+    #[test]
+    fn toast_is_overlaid_not_inserted_above_the_page() {
+        let fixtures = crate::fixtures::all();
+        let no_toast = fixtures
+            .iter()
+            .find(|fixture| fixture.name == "Overview")
+            .expect("base fixture")
+            .view_model
+            .clone();
+        let toast = fixtures
+            .iter()
+            .find(|fixture| fixture.name == "Notifications · toast")
+            .expect("toast fixture")
+            .view_model
+            .clone();
+
+        fn root_tree(vm: &ViewModel) -> Tree {
+            let mut view = view(vm);
+            let mut tree = Tree::new(&view);
+            tree.diff(&mut view);
+            tree
+        }
+
+        let without = root_tree(&no_toast);
+        let with = root_tree(&toast);
+        assert_eq!(without.children.len(), with.children.len());
+        assert_ne!(
+            without.children[2].tag,
+            with.children[2].tag,
+            "a toast must wrap the main area in an overlay stack"
+        );
+        assert_eq!(with.children[2].children.len(), 2);
+        let base_main = &with.children[2].children[0];
+        assert_eq!(
+            base_main.children[0].children.len(),
+            1,
+            "the body must keep only the scrolling content, with no inline toast row"
+        );
     }
 }

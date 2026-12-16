@@ -489,6 +489,7 @@ pub enum NoticeKind {
 
 #[derive(Debug, Clone)]
 pub struct Notice {
+    pub id: u64,
     pub kind: NoticeKind,
     pub text: String,
 }
@@ -535,6 +536,7 @@ impl ClipboardBackend for OperatingSystemClipboard {
 impl Notice {
     pub fn info(text: impl Into<String>) -> Self {
         Self {
+            id: 0,
             kind: NoticeKind::Info,
             text: text.into(),
         }
@@ -542,6 +544,7 @@ impl Notice {
 
     pub fn success(text: impl Into<String>) -> Self {
         Self {
+            id: 0,
             kind: NoticeKind::Success,
             text: text.into(),
         }
@@ -549,6 +552,7 @@ impl Notice {
 
     pub fn error(text: impl Into<String>) -> Self {
         Self {
+            id: 0,
             kind: NoticeKind::Error,
             text: text.into(),
         }
@@ -969,6 +973,9 @@ pub struct App {
     /// The notification whose remediation command is currently running.
     pub remediating: Option<u64>,
     pub notice: Option<Notice>,
+    /// Separate high-range id sequence for standalone notices so a stale
+    /// expiry timer can never clear a newer notice or a stored notification.
+    pub next_notice_id: u64,
     /// Retry targets for failed reads, keyed by the stable id the view model
     /// carries in `ErrorActionKind::Retry`.
     pub retry_targets: std::collections::HashMap<String, RetryRequest>,
@@ -1480,6 +1487,7 @@ impl App {
             notifications: NotificationStore::new(),
             remediating: None,
             notice: None,
+            next_notice_id: 1u64 << 63,
             retry_targets: std::collections::HashMap::new(),
             boot_background_started: false,
             toolchain: Toolchain::new(cli.clone()),
@@ -1502,6 +1510,30 @@ impl App {
         // The status read is the only critical boot work. The rest of the
         // Overview is loaded after it succeeds, one CLI process at a time.
         (app, load_status(cli))
+    }
+
+    pub fn set_notice(&mut self, mut notice: Notice) {
+        self.next_notice_id = self.next_notice_id.wrapping_add(1);
+        notice.id = self.next_notice_id;
+        self.notice = Some(notice);
+    }
+
+    fn active_toast_id(&self) -> Option<u64> {
+        self.notifications
+            .toast()
+            .map(|toast| toast.id)
+            .or_else(|| self.notice.as_ref().map(|notice| notice.id))
+    }
+
+    fn expire_toast(&mut self, id: u64) {
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|notice| notice.id == id)
+        {
+            self.notice = None;
+        }
+        self.notifications.toast_expired(id);
     }
 
     pub fn text_scale(&self) -> f32 {
@@ -1567,20 +1599,17 @@ impl App {
         };
 
         // A toast dismisses itself after a few seconds. The id keys the
-        // subscription, so a newer toast replaces the pending timer.
-        let toast = match self.notifications.toast() {
-            Some(toast) => {
-                let id = toast.id;
-                Subscription::run_with(id, move |id| {
-                    let id = *id;
-                    let (sender, receiver) = futures::channel::mpsc::unbounded();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_secs(5));
-                        let _ = sender.unbounded_send(Message::ToastExpired(id));
-                    });
-                    receiver
-                })
-            }
+        // subscription, so a newer toast or notice replaces the pending timer.
+        let toast = match self.active_toast_id() {
+            Some(id) => Subscription::run_with(id, move |id| {
+                let id = *id;
+                let (sender, receiver) = futures::channel::mpsc::unbounded();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(5));
+                    let _ = sender.unbounded_send(Message::ToastExpired(id));
+                });
+                receiver
+            }),
             None => Subscription::none(),
         };
 
@@ -2121,7 +2150,7 @@ impl App {
                     // The UI hides the control, but the controller is the trust
                     // boundary: a stray action must not enable `--local`.
                     self.skill_install_local = false;
-                    self.notice = Some(Notice::error(
+                    self.set_notice(Notice::error(
                         "`--local` needs a Unity project context. Launch the Hub from a project folder, then try again.",
                     ));
                 } else {
@@ -2294,16 +2323,11 @@ impl App {
                 Task::none()
             }
             Message::DismissToast(id) => {
-                // A notice rendered as a toast uses id 0, which no stored
-                // notification can ever carry.
-                if id == 0 {
-                    self.notice = None;
-                }
-                self.notifications.toast_expired(id);
+                self.expire_toast(id);
                 Task::none()
             }
             Message::ToastExpired(id) => {
-                self.notifications.toast_expired(id);
+                self.expire_toast(id);
                 Task::none()
             }
             Message::CopyNotificationCommand(id) => {
@@ -2456,7 +2480,7 @@ impl App {
             Message::PreviewCliUpdate => self.preview_cli_update(),
             Message::StartCliUpdate => {
                 if !self.cli_update_can_apply() {
-                    self.notice = Some(Notice::info(
+                    self.set_notice(Notice::info(
                         "Load the target release notes before updating the CLI.",
                     ));
                     return Task::none();
@@ -2503,7 +2527,7 @@ impl App {
                         self.start_job("cli-rollback", spec);
                     }
                     Err(error) => {
-                        self.notice = Some(Notice::error(error_text(&error)));
+                        self.set_notice(Notice::error(error_text(&error)));
                     }
                 }
                 Task::none()
@@ -2676,7 +2700,7 @@ impl App {
                         }
                     }
                     Err(error) => {
-                        self.notice = Some(Notice::error(error_text(&error)));
+                        self.set_notice(Notice::error(error_text(&error)));
                     }
                 }
                 Task::none()
@@ -2836,7 +2860,7 @@ impl App {
                 let options = match self.dialog_module_options() {
                     Ok(options) => options,
                     Err(error) => {
-                        self.notice = Some(Notice::error(error_text(&error)));
+                        self.set_notice(Notice::error(error_text(&error)));
                         return Task::none();
                     }
                 };
@@ -2865,7 +2889,7 @@ impl App {
                         self.start_job("editor-default", spec);
                     }
                     Err(error) => {
-                        self.notice = Some(Notice::error(error_text(&error)));
+                        self.set_notice(Notice::error(error_text(&error)));
                     }
                 }
                 Task::none()
@@ -2876,7 +2900,7 @@ impl App {
                         self.start_job("editor-default", spec);
                     }
                     Err(error) => {
-                        self.notice = Some(Notice::error(error_text(&error)));
+                        self.set_notice(Notice::error(error_text(&error)));
                     }
                 }
                 Task::none()
@@ -2923,7 +2947,7 @@ impl App {
                         }
                     }
                     Err(error) => {
-                        self.notice = Some(Notice::error(error_text(&error)));
+                        self.set_notice(Notice::error(error_text(&error)));
                     }
                 }
                 Task::none()
@@ -2950,7 +2974,7 @@ impl App {
                         }
                     }
                     Err(error) => {
-                        self.notice = Some(Notice::error(error_text(&error)));
+                        self.set_notice(Notice::error(error_text(&error)));
                     }
                 }
                 Task::none()
@@ -3263,10 +3287,10 @@ impl App {
             Message::OpenExternalUrl(url) => {
                 match open_external_url(&url) {
                     Ok(()) => {
-                        self.notice = Some(Notice::info("Documentation opened in your browser."));
+                        self.set_notice(Notice::info("Documentation opened in your browser."));
                     }
                     Err(error) => {
-                        self.notice = Some(Notice::error(format!(
+                        self.set_notice(Notice::error(format!(
                             "The documentation page could not be opened. {error}"
                         )));
                     }
@@ -4088,31 +4112,31 @@ impl App {
             ErrorActionKind::PickVersion => self.handle(Message::Navigate(Page::Editors)),
             ErrorActionKind::OpenEditor => self.handle(Message::Navigate(Page::Projects)),
             ErrorActionKind::EnterToken => {
-                self.notice = Some(Notice::info(
+                self.set_notice(Notice::info(
                     "This build has no token field. Set UNITY_GITHUB_TOKEN or UNITY_GITLAB_TOKEN, or pass --git-token-from-stdin where the command supports it.",
                 ));
                 self.handle(Message::Navigate(Page::Settings))
             }
             ErrorActionKind::InstallGit => {
-                self.notice = Some(Notice::info(
+                self.set_notice(Notice::info(
                     "Install Git for your platform and make sure `git` is on PATH, then retry. The app never installs system packages on its own.",
                 ));
                 Task::none()
             }
             ErrorActionKind::ShowCommand => match action.command {
                 Some(command) => {
-                    self.notice = Some(Notice::success("Command copied to the clipboard."));
+                    self.set_notice(Notice::success("Command copied to the clipboard."));
                     iced::clipboard::write(command).discard()
                 }
                 None => {
-                    self.notice = Some(Notice::error(
+                    self.set_notice(Notice::error(
                         "The CLI rejected the arguments. Check the CLI path in Settings and the command's help before retrying.",
                     ));
                     Task::none()
                 }
             },
             ErrorActionKind::Confirm => {
-                self.notice = Some(Notice::info(
+                self.set_notice(Notice::info(
                     "This remote deletion needs an explicit confirmation. Review the command and confirm it yourself; the app never adds `--yes` for you here.",
                 ));
                 Task::none()
@@ -4124,7 +4148,7 @@ impl App {
                     .config_dir
                     .clone()
                     .unwrap_or_else(|| "the CLI's configuration directory".to_string());
-                self.notice = Some(Notice::info(format!(
+                self.set_notice(Notice::info(format!(
                     "Fix write permissions on {dir}, then retry."
                 )));
                 Task::none()
@@ -4136,7 +4160,7 @@ impl App {
     /// the action is stale (the read already succeeded), so it does nothing.
     fn retry(&mut self, target: &str) -> Task<Message> {
         let Some(request) = self.retry_targets.get(target).cloned() else {
-            self.notice = Some(Notice::info(
+            self.set_notice(Notice::info(
                 "That read already succeeded; refresh to try again.",
             ));
             return Task::none();
@@ -4829,11 +4853,11 @@ impl App {
     /// that has no project context, even if the UI emits it.
     fn start_skill_install(&mut self, client: Option<String>, all: bool) -> Task<Message> {
         if self.job_running() {
-            self.notice = Some(Notice::error("Another job is already running."));
+            self.set_notice(Notice::error("Another job is already running."));
             return Task::none();
         }
         if self.skill_install_local && self.project_context.is_none() {
-            self.notice = Some(Notice::error(
+            self.set_notice(Notice::error(
                 "`--local` needs a Unity project context. Launch the Hub from a project folder, then try again.",
             ));
             return Task::none();
@@ -4851,7 +4875,7 @@ impl App {
         let spec = match self.cli.skill_install_spec(&options) {
             Ok(spec) => spec,
             Err(error) => {
-                self.notice = Some(Notice::error(error_text(&error)));
+                self.set_notice(Notice::error(error_text(&error)));
                 return Task::none();
             }
         };
@@ -4880,7 +4904,7 @@ impl App {
     /// refresh click always sets it.
     fn start_skill_refresh(&mut self, dry_run: bool) -> Task<Message> {
         if self.job_running() {
-            self.notice = Some(Notice::error("Another job is already running."));
+            self.set_notice(Notice::error("Another job is already running."));
             return Task::none();
         }
 
@@ -4892,7 +4916,7 @@ impl App {
         let spec = match self.cli.skill_refresh_spec(&options) {
             Ok(spec) => spec,
             Err(error) => {
-                self.notice = Some(Notice::error(error_text(&error)));
+                self.set_notice(Notice::error(error_text(&error)));
                 return Task::none();
             }
         };
@@ -4923,23 +4947,23 @@ impl App {
     /// refuses when the current result no longer has a conflict row.
     fn force_skill_last_run(&mut self) -> Task<Message> {
         let Some(run) = self.skill_last_run.clone() else {
-            self.notice = Some(Notice::info(
+            self.set_notice(Notice::info(
                 "Run an install or refresh first; there is nothing to force.",
             ));
             return Task::none();
         };
         if !self.skill_force_available() {
-            self.notice = Some(Notice::error(
+            self.set_notice(Notice::error(
                 "`--force` is only offered when the latest skill run reported a `conflict` row. Run an install or refresh again and review the rows first.",
             ));
             return Task::none();
         }
         if self.job_running() {
-            self.notice = Some(Notice::error("Another job is already running."));
+            self.set_notice(Notice::error("Another job is already running."));
             return Task::none();
         }
         if run.scope_local() && run.project_context.is_none() {
-            self.notice = Some(Notice::error(
+            self.set_notice(Notice::error(
                 "`--local` needs a Unity project context. Launch the Hub from a project folder, then try again.",
             ));
             return Task::none();
@@ -4981,7 +5005,7 @@ impl App {
         let spec = match spec {
             Ok(spec) => spec,
             Err(error) => {
-                self.notice = Some(Notice::error(error_text(&error)));
+                self.set_notice(Notice::error(error_text(&error)));
                 return Task::none();
             }
         };
@@ -5349,25 +5373,25 @@ impl App {
             )
         };
         if self.job_running() {
-            self.notice = Some(Notice::error("A job is already running."));
+            self.set_notice(Notice::error("A job is already running."));
             return Task::none();
         }
         if current == target {
             // The button is disabled for this state; the controller refuses
             // it too, so a stale dialog can never re-run a no-op update.
-            self.notice = Some(Notice::info(
+            self.set_notice(Notice::info(
                 "The installed version is already the latest release.",
             ));
             return Task::none();
         }
         if !notes_ready {
-            self.notice = Some(Notice::info(
+            self.set_notice(Notice::info(
                 "Review the release notes before the update can run.",
             ));
             return Task::none();
         }
         let Some(plan) = plan else {
-            self.notice = Some(Notice::info(if plan_loading {
+            self.set_notice(Notice::info(if plan_loading {
                 "The update plan is still loading."
             } else {
                 "The update plan could not be loaded. Close the review and open it again to retry."
@@ -5375,7 +5399,7 @@ impl App {
             return Task::none();
         };
         let Some(spec) = plan.spec else {
-            self.notice = Some(Notice::info(plan.note.unwrap_or_else(|| {
+            self.set_notice(Notice::info(plan.note.unwrap_or_else(|| {
                 "This update cannot run from the Hub; copy the command and run it yourself."
                     .to_string()
             })));
@@ -5694,7 +5718,7 @@ impl App {
                 })
                 .or_else(|| {
                     self.notice.as_ref().map(|notice| ToastVm {
-                        id: 0,
+                        id: notice.id,
                         tone: notice_tone(notice.kind),
                         message: notice.text.clone(),
                     })
@@ -6333,7 +6357,7 @@ impl App {
                             self.download_report = Some(format!(
                                 "Files downloaded to {path}. Nothing was installed or registered, so no Editor was added."
                             ));
-                            self.notice = Some(Notice::success(format!(
+                            self.set_notice(Notice::success(format!(
                                 "Download-only finished. Files are in {path}; no Editor was installed."
                             )));
                         }
@@ -6722,7 +6746,7 @@ impl App {
     /// keyed by topic + version + scope so a cache hit never runs the CLI.
     fn lookup_changelog_docs(&mut self, topic: String, scope: DocsScopeVm) -> Task<Message> {
         let Some(key) = self.docs_key(&topic, scope) else {
-            self.notice = Some(Notice::info(
+            self.set_notice(Notice::info(
                 "Enter a package name before looking up package documentation.",
             ));
             return Task::none();
@@ -6838,14 +6862,14 @@ impl App {
     /// rejected before the clipboard is touched.
     fn copy_report(&mut self, text: String, success: impl Into<String>) -> Task<Message> {
         if text.trim().is_empty() {
-            self.notice = Some(Notice::error("There is no report to copy yet."));
+            self.set_notice(Notice::error("There is no report to copy yet."));
             return Task::none();
         }
 
         match self.clipboard.write(&text) {
-            Ok(()) => self.notice = Some(Notice::success(success.into())),
+            Ok(()) => self.set_notice(Notice::success(success.into())),
             Err(reason) => {
-                self.notice = Some(Notice::error(format!(
+                self.set_notice(Notice::error(format!(
                     "Could not copy the report to the clipboard: {reason}"
                 )));
             }
@@ -13447,5 +13471,54 @@ mod tests {
             &first.docs,
             EntryDocsVm::Idle { topic, scope } if topic == "install-modules" && *scope == DocsScopeVm::Cli
         ));
+    }
+
+    #[test]
+    fn replacing_a_notice_mints_a_new_id() {
+        let (mut app, _) = App::boot();
+        app.set_notice(Notice::info("a"));
+        let first = app.notice.as_ref().expect("notice").id;
+        app.set_notice(Notice::info("b"));
+        let second = app.notice.as_ref().expect("notice").id;
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn stale_toast_expiry_keeps_a_newer_notice() {
+        let (mut app, _) = App::boot();
+        app.set_notice(Notice::info("a"));
+        let old_id = app.notice.as_ref().expect("notice").id;
+        app.set_notice(Notice::info("b"));
+        let _ = app.update(Message::ToastExpired(old_id));
+        assert_eq!(
+            app.notice.as_ref().map(|notice| notice.text.as_str()),
+            Some("b")
+        );
+        let current_id = app.notice.as_ref().expect("notice").id;
+        let _ = app.update(Message::ToastExpired(current_id));
+        assert!(app.notice.is_none());
+    }
+
+    #[test]
+    fn dismiss_toast_clears_the_matching_notice_only() {
+        let (mut app, _) = App::boot();
+        app.set_notice(Notice::info("keep"));
+        let id = app.notice.as_ref().expect("notice").id;
+        let _ = app.update(Message::DismissToast(id.wrapping_add(1)));
+        assert!(app.notice.is_some());
+        let _ = app.update(Message::DismissToast(id));
+        assert!(app.notice.is_none());
+    }
+
+    #[test]
+    fn a_notification_toast_expiry_clears_it() {
+        let (mut app, _) = App::boot();
+        app.notifications.clear();
+        app.notifications
+            .push_event(NotificationLevel::Info, "Notification", "Hi.");
+        let toast = app.view_model().shell.toast.expect("toast");
+        assert_ne!(toast.id, 0);
+        let _ = app.update(Message::ToastExpired(toast.id));
+        assert!(app.view_model().shell.toast.is_none());
     }
 }
