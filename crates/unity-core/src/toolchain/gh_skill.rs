@@ -4,7 +4,7 @@
 //! prompts and update notifier disabled. The commands are preview CLI surface,
 //! so list parsing is permissive and token validation happens before argv.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::identity::ToolCli;
@@ -18,6 +18,68 @@ use crate::versions::{
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 const LIST_FIELDS: &str = "skillName,sourceURL,scope,pinned,path,version,agentHosts";
+
+/// Every `--agent` value documented by `gh skill install --help` (gh 2.107),
+/// with `universal` first because it targets the cross-agent `.agents/skills`
+/// folder.
+pub const SUPPORTED_AGENTS: &[&str] = &[
+    "universal",
+    "github-copilot",
+    "claude-code",
+    "cursor",
+    "codex",
+    "gemini-cli",
+    "antigravity",
+    "antigravity-cli",
+    "antigravity2.0",
+    "adal",
+    "amp",
+    "augment",
+    "bob",
+    "cline",
+    "codebuddy",
+    "command-code",
+    "continue",
+    "cortex",
+    "crush",
+    "deepagents",
+    "devin",
+    "droid",
+    "firebender",
+    "goose",
+    "grok",
+    "iflow-cli",
+    "junie",
+    "kilo",
+    "kimi-cli",
+    "kiro-cli",
+    "kode",
+    "mcpjam",
+    "mistral-vibe",
+    "mux",
+    "neovate",
+    "openclaw",
+    "opencode",
+    "openhands",
+    "pi",
+    "pochi",
+    "qoder",
+    "qwen-code",
+    "replit",
+    "roo",
+    "trae",
+    "trae-cn",
+    "warp",
+    "wp-studio",
+    "zencoder",
+];
+
+pub fn supported_agents() -> Vec<String> {
+    SUPPORTED_AGENTS
+        .iter()
+        .map(|agent| (*agent).to_string())
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GhSkillScope {
@@ -44,6 +106,96 @@ pub struct GhSkillInstallOptions {
     pub scope: GhSkillScope,
     pub all: bool,
     pub force: bool,
+}
+
+/// Where a migration/install-to-agent copies a skill from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GhSkillMigrationSource {
+    Repository {
+        repository: String,
+        skill: String,
+        version: Option<String>,
+        pinned: bool,
+    },
+    LocalDirectory {
+        path: PathBuf,
+        skill: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GhSkillMigrationOptions {
+    pub source: GhSkillMigrationSource,
+    pub agent: Option<String>,
+    pub scope: GhSkillScope,
+    pub force: bool,
+}
+
+/// Builds the exact `gh skill install` argv for migrating/copying a skill to
+/// another agent or scope, after validating every token and local directory.
+pub fn migration_args(options: &GhSkillMigrationOptions) -> Result<Vec<String>, UnityError> {
+    let mut args = vec!["skill".to_string(), "install".to_string()];
+    match &options.source {
+        GhSkillMigrationSource::Repository {
+            repository,
+            skill,
+            version,
+            pinned,
+        } => {
+            let repository = validate_github_repository(repository)?;
+            let skill = validate_gh_skill_token(skill)?
+                .ok_or_else(|| UnityError::invalid_input("Enter a skill name."))?;
+            let version = validate_gh_skill_version(version.as_deref().unwrap_or_default())?;
+            args.push(repository);
+            match version {
+                Some(version) if *pinned => {
+                    args.push(skill);
+                    args.extend(["--pin".to_string(), version]);
+                }
+                Some(version) => args.push(format!("{skill}@{version}")),
+                None => args.push(skill),
+            }
+        }
+        GhSkillMigrationSource::LocalDirectory { path, skill } => {
+            let skill = validate_gh_skill_token(skill)?
+                .ok_or_else(|| UnityError::invalid_input("Enter a skill name."))?;
+            if !path.is_absolute() || !path.is_dir() || !path.join("SKILL.md").is_file() {
+                return Err(UnityError::invalid_input(format!(
+                    "`{}` is not a skill directory with a SKILL.md file.",
+                    path.display()
+                )));
+            }
+            args.push(path.to_string_lossy().to_string());
+            args.push(skill);
+            args.push("--from-local".to_string());
+        }
+    }
+    let agent = validate_gh_skill_agent(options.agent.as_deref().unwrap_or_default())?;
+    if let Some(agent) = agent {
+        args.extend(["--agent".to_string(), agent]);
+    }
+    args.extend(["--scope".to_string(), options.scope.as_str().to_string()]);
+    if options.force {
+        args.push("--force".to_string());
+    }
+    Ok(args)
+}
+
+pub fn migration_spec(
+    cli: &ToolCli,
+    options: &GhSkillMigrationOptions,
+    cwd: Option<&Path>,
+) -> Result<CommandSpec, UnityError> {
+    build_spec(cli, migration_args(options)?, cwd)
+}
+
+#[cfg(test)]
+pub(crate) fn migration_spec_at(
+    program: &Path,
+    options: &GhSkillMigrationOptions,
+    cwd: Option<&Path>,
+) -> Result<CommandSpec, UnityError> {
+    Ok(build_spec_at(program, migration_args(options)?, cwd))
 }
 
 /// Builds the exact `gh skill install` argv after validating every token.
@@ -111,14 +263,24 @@ pub fn update_spec(
     build_spec(cli, update_args(dry_run, force), cwd)
 }
 
-/// Reads every installed skill `gh skill list` reports.
-pub fn list(cli: &ToolCli, cwd: Option<&Path>) -> Result<Vec<GhSkill>, UnityError> {
-    let args = vec![
-        "skill".to_string(),
-        "list".to_string(),
-        "--json".to_string(),
-        LIST_FIELDS.to_string(),
-    ];
+/// The exact `gh skill list` argv for an optional scope filter.
+pub fn list_args(scope: Option<GhSkillScope>) -> Vec<String> {
+    let mut args = vec!["skill".to_string(), "list".to_string()];
+    if let Some(scope) = scope {
+        args.extend(["--scope".to_string(), scope.as_str().to_string()]);
+    }
+    args.extend(["--json".to_string(), LIST_FIELDS.to_string()]);
+    args
+}
+
+/// Reads installed skills, optionally restricted to one scope and working
+/// directory (project scope resolves relative to the cwd's Git root).
+pub fn list_scoped(
+    cli: &ToolCli,
+    scope: Option<GhSkillScope>,
+    cwd: Option<&Path>,
+) -> Result<Vec<GhSkill>, UnityError> {
+    let args = list_args(scope);
     let spec = build_spec(cli, args, cwd)?;
     let output = run_raw_spec(&spec, LIST_TIMEOUT)?;
     if output.exit_code != Some(0) {
@@ -139,6 +301,11 @@ pub fn list(cli: &ToolCli, cwd: Option<&Path>) -> Result<Vec<GhSkill>, UnityErro
         return Err(error);
     }
     parse_skill_list(&output.stdout)
+}
+
+/// Reads every installed skill `gh skill list` reports.
+pub fn list(cli: &ToolCli, cwd: Option<&Path>) -> Result<Vec<GhSkill>, UnityError> {
+    list_scoped(cli, None, cwd)
 }
 
 fn parse_skill_list(stdout: &str) -> Result<Vec<GhSkill>, UnityError> {
@@ -172,23 +339,27 @@ fn build_spec(
     cwd: Option<&Path>,
 ) -> Result<CommandSpec, UnityError> {
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    let mut spec = cli
-        .spec(&refs)
-        .map_err(|error| {
-            if error.code == "CLI_NOT_FOUND" {
-                error.with_detail(
-                    "Install the GitHub CLI (`gh`) and make sure it is on PATH; the Skills screen drives the preview `gh skill` commands.",
-                )
-            } else {
-                error
-            }
-        })?
+    let spec = cli.spec(&refs).map_err(|error| {
+        if error.code == "CLI_NOT_FOUND" {
+            error.with_detail(
+                "Install the GitHub CLI (`gh`) and make sure it is on PATH; the Skills screen drives the preview `gh skill` commands.",
+            )
+        } else {
+            error
+        }
+    })?;
+    Ok(build_spec_at(&spec.program, args, cwd))
+}
+
+fn build_spec_at(program: &Path, args: Vec<String>, cwd: Option<&Path>) -> CommandSpec {
+    let mut spec = CommandSpec::new(program.to_path_buf(), args)
+        .with_env("NO_COLOR", "1")
         .with_env("GH_PROMPT_DISABLED", "1")
         .with_env("GH_NO_UPDATE_NOTIFIER", "1");
     if let Some(cwd) = cwd {
         spec = spec.with_cwd(cwd);
     }
-    Ok(spec)
+    spec
 }
 
 #[cfg(test)]
@@ -386,5 +557,284 @@ mod tests {
             .detail
             .as_deref()
             .is_some_and(|detail| detail.contains("GitHub CLI")));
+    }
+    #[test]
+    fn list_scope_args_are_exact() {
+        assert_eq!(
+            list_args(None),
+            vec![
+                "skill",
+                "list",
+                "--json",
+                "skillName,sourceURL,scope,pinned,path,version,agentHosts",
+            ]
+        );
+        assert_eq!(
+            list_args(Some(GhSkillScope::User)),
+            vec![
+                "skill",
+                "list",
+                "--scope",
+                "user",
+                "--json",
+                "skillName,sourceURL,scope,pinned,path,version,agentHosts",
+            ]
+        );
+        assert_eq!(
+            list_args(Some(GhSkillScope::Project)),
+            vec![
+                "skill",
+                "list",
+                "--scope",
+                "project",
+                "--json",
+                "skillName,sourceURL,scope,pinned,path,version,agentHosts",
+            ]
+        );
+    }
+
+    #[test]
+    fn supported_agents_puts_universal_first_and_includes_dotted_ids() {
+        let agents = supported_agents();
+        assert_eq!(agents.first().map(String::as_str), Some("universal"));
+        for required in [
+            "opencode",
+            "claude-code",
+            "cursor",
+            "codex",
+            "antigravity2.0",
+        ] {
+            assert!(agents.iter().any(|agent| agent == required), "{required}");
+        }
+        let mut unique = agents.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), agents.len());
+        assert_eq!(agents[0], SUPPORTED_AGENTS[0]);
+    }
+
+    #[test]
+    fn migration_argv_repository_covers_unpinned_pinned_and_force() {
+        let unpinned = GhSkillMigrationOptions {
+            source: GhSkillMigrationSource::Repository {
+                repository: "vercel-labs/skills".to_string(),
+                skill: "find-skills".to_string(),
+                version: Some("v1.10.1".to_string()),
+                pinned: false,
+            },
+            agent: Some("universal".to_string()),
+            scope: GhSkillScope::User,
+            force: false,
+        };
+        assert_eq!(
+            migration_args(&unpinned).expect("unpinned argv"),
+            vec![
+                "skill".to_string(),
+                "install".to_string(),
+                "vercel-labs/skills".to_string(),
+                "find-skills@v1.10.1".to_string(),
+                "--agent".to_string(),
+                "universal".to_string(),
+                "--scope".to_string(),
+                "user".to_string(),
+            ]
+        );
+        let pinned = GhSkillMigrationOptions {
+            source: GhSkillMigrationSource::Repository {
+                repository: "cli/cli".to_string(),
+                skill: "gh".to_string(),
+                version: Some("v2.106.1".to_string()),
+                pinned: true,
+            },
+            agent: Some("opencode".to_string()),
+            scope: GhSkillScope::Project,
+            force: true,
+        };
+        assert_eq!(
+            migration_args(&pinned).expect("pinned argv"),
+            vec![
+                "skill".to_string(),
+                "install".to_string(),
+                "cli/cli".to_string(),
+                "gh".to_string(),
+                "--pin".to_string(),
+                "v2.106.1".to_string(),
+                "--agent".to_string(),
+                "opencode".to_string(),
+                "--scope".to_string(),
+                "project".to_string(),
+                "--force".to_string(),
+            ]
+        );
+        let pinned_empty = GhSkillMigrationOptions {
+            source: GhSkillMigrationSource::Repository {
+                repository: "owner/repo".to_string(),
+                skill: "skill".to_string(),
+                version: Some("  ".to_string()),
+                pinned: true,
+            },
+            agent: None,
+            scope: GhSkillScope::User,
+            force: false,
+        };
+        assert_eq!(
+            migration_args(&pinned_empty).expect("pinned empty version"),
+            vec![
+                "skill".to_string(),
+                "install".to_string(),
+                "owner/repo".to_string(),
+                "skill".to_string(),
+                "--scope".to_string(),
+                "user".to_string(),
+            ]
+        );
+        for source in [
+            GhSkillMigrationSource::Repository {
+                repository: "--evil/repo".to_string(),
+                skill: "skill".to_string(),
+                version: None,
+                pinned: false,
+            },
+            GhSkillMigrationSource::Repository {
+                repository: "cli/cli".to_string(),
+                skill: "--all".to_string(),
+                version: None,
+                pinned: false,
+            },
+            GhSkillMigrationSource::Repository {
+                repository: "cli/cli".to_string(),
+                skill: "gh".to_string(),
+                version: Some("--x".to_string()),
+                pinned: false,
+            },
+        ] {
+            let options = GhSkillMigrationOptions {
+                source,
+                agent: Some("universal".to_string()),
+                scope: GhSkillScope::User,
+                force: false,
+            };
+            assert!(migration_args(&options).is_err());
+        }
+        let bad_agent = GhSkillMigrationOptions {
+            source: GhSkillMigrationSource::Repository {
+                repository: "cli/cli".to_string(),
+                skill: "gh".to_string(),
+                version: None,
+                pinned: false,
+            },
+            agent: Some("two words".to_string()),
+            scope: GhSkillScope::User,
+            force: false,
+        };
+        assert!(migration_args(&bad_agent).is_err());
+    }
+
+    #[test]
+    fn migration_argv_local_uses_from_local_and_validates_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "unity-rust-hub-migration-test-{}",
+            std::process::id()
+        ));
+        let skill_dir = root.join("ask-matt");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(skill_dir.join("SKILL.md"), "# Ask Matt").unwrap();
+        let options = GhSkillMigrationOptions {
+            source: GhSkillMigrationSource::LocalDirectory {
+                path: skill_dir.clone(),
+                skill: "ask-matt".to_string(),
+            },
+            agent: Some("universal".to_string()),
+            scope: GhSkillScope::User,
+            force: true,
+        };
+        assert_eq!(
+            migration_args(&options).expect("local argv"),
+            vec![
+                "skill".to_string(),
+                "install".to_string(),
+                skill_dir.display().to_string(),
+                "ask-matt".to_string(),
+                "--from-local".to_string(),
+                "--agent".to_string(),
+                "universal".to_string(),
+                "--scope".to_string(),
+                "user".to_string(),
+                "--force".to_string(),
+            ]
+        );
+        let empty_dir = root.join("empty");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        for path in [empty_dir, root.join("missing")] {
+            let bad = GhSkillMigrationOptions {
+                source: GhSkillMigrationSource::LocalDirectory {
+                    path,
+                    skill: "ask-matt".to_string(),
+                },
+                agent: None,
+                scope: GhSkillScope::Project,
+                force: false,
+            };
+            let error = migration_args(&bad).expect_err("invalid local dir");
+            assert_eq!(error.code, "INVALID_INPUT");
+        }
+        let bad_token = GhSkillMigrationOptions {
+            source: GhSkillMigrationSource::LocalDirectory {
+                path: skill_dir,
+                skill: "--force".to_string(),
+            },
+            agent: None,
+            scope: GhSkillScope::User,
+            force: false,
+        };
+        assert!(migration_args(&bad_token).is_err());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn migration_spec_at_sets_prompt_env_and_cwd() {
+        let root = std::env::temp_dir().join(format!(
+            "unity-rust-hub-migration-spec-{}",
+            std::process::id()
+        ));
+        let skill_dir = root.join("skill");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(skill_dir.join("SKILL.md"), "# Skill").unwrap();
+        let options = GhSkillMigrationOptions {
+            source: GhSkillMigrationSource::LocalDirectory {
+                path: skill_dir,
+                skill: "skill".to_string(),
+            },
+            agent: Some("universal".to_string()),
+            scope: GhSkillScope::Project,
+            force: true,
+        };
+        let project = root.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let spec = migration_spec_at(
+            std::path::Path::new("/usr/bin/gh"),
+            &options,
+            Some(&project),
+        )
+        .expect("migration spec");
+        assert_eq!(spec.program, std::path::PathBuf::from("/usr/bin/gh"));
+        assert!(spec
+            .args
+            .starts_with(&["skill".to_string(), "install".to_string()]));
+        assert!(spec.args.iter().any(|arg| arg == "--from-local"));
+        assert!(spec
+            .env
+            .iter()
+            .any(|(key, value)| key == "GH_PROMPT_DISABLED" && value == "1"));
+        assert!(spec
+            .env
+            .iter()
+            .any(|(key, value)| key == "GH_NO_UPDATE_NOTIFIER" && value == "1"));
+        assert!(spec
+            .env
+            .iter()
+            .any(|(key, value)| key == "NO_COLOR" && value == "1"));
+        assert_eq!(spec.cwd.as_deref(), Some(project.as_path()));
+        std::fs::remove_dir_all(root).ok();
     }
 }
