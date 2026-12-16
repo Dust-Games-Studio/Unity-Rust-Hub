@@ -1290,6 +1290,22 @@ pub struct ProcessesVm {
     /// True when at least one row came from the Pipeline package.
     pub pipeline_available: bool,
     pub last_refreshed: Option<String>,
+    /// This app and its descendant processes, depth-first, root first.
+    pub tree: Vec<ProcessTreeNodeVm>,
+    pub tree_available: bool,
+}
+
+/// One process in the Hub's descendant tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessTreeNodeVm {
+    pub pid: u32,
+    pub parent_pid: Option<u32>,
+    pub depth: usize,
+    pub name: String,
+    pub command: String,
+    pub cpu: Option<String>,
+    pub memory: Option<String>,
+    pub uptime: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

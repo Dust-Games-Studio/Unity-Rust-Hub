@@ -41,19 +41,19 @@ use unity_hub_model::{
     JobVm, LicenseRowVm, LicenseVm, LoadState, ModalVm, ModuleOptionVm, NewProjectEditorVm,
     NewProjectField, NewProjectFormVm, NewProjectPreflightState, NewProjectPreflightVm,
     NewProjectResultVm, NewProjectStep, NewProjectVm, Page, PageVm, ProcessMetricsVm, ProcessRowVm,
-    ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm, PruneEditorsVm,
-    PruneReportVm, ReleaseRowVm, RemoveProjectVm, ResumeInstallVm, RollbackCliVm, SectionKind,
-    SettingsVm, ShellVm, SkillInstallFormVm, SkillScopeVm, SkillsVm, TemplateAuthoringMode,
-    TemplateAuthoringVm, TemplateDetailVm, TemplateField, TemplateFormVm, TemplateKindFilter,
-    TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm,
-    ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm,
-    ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm,
-    ToolUpdateVm, ToolchainVm, UiAction, UiError, UpgradeCloudChoice, UpgradeProjectVm,
-    VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
+    ProcessTreeNodeVm, ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm,
+    PruneEditorsVm, PruneReportVm, ReleaseRowVm, RemoveProjectVm, ResumeInstallVm, RollbackCliVm,
+    SectionKind, SettingsVm, ShellVm, SkillInstallFormVm, SkillScopeVm, SkillsVm,
+    TemplateAuthoringMode, TemplateAuthoringVm, TemplateDetailVm, TemplateField, TemplateFormVm,
+    TemplateKindFilter, TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone,
+    ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm,
+    ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm,
+    ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiAction, UiError, UpgradeCloudChoice,
+    UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
 };
 
 use crate::jobs::{DownloadStatus, JobManager, JobStarted, JobState, StreamKind};
-use crate::metrics::{ProcessMetrics, Sampler};
+use crate::metrics::{ProcessMetrics, Sampler, TreeSampler};
 use crate::notifications::{remediation_args, ActionState, NotificationLevel, NotificationStore};
 use crate::settings::{self, AppSettings, TextSize};
 use crate::skills;
@@ -825,6 +825,9 @@ pub struct App {
     pub processes: Loadable<RunningEditors>,
     pub process_sampler: Sampler,
     pub process_metrics: HashMap<u32, ProcessMetrics>,
+    pub process_tree_sampler: TreeSampler,
+    pub process_tree: Vec<ProcessTreeNodeVm>,
+    pub process_tree_available: bool,
     pub process_last_refreshed: Option<String>,
     pub changelog: Loadable<ChangelogView>,
     pub changelog_loaded: bool,
@@ -1349,6 +1352,9 @@ impl App {
             processes: Loadable::default(),
             process_sampler: Sampler::new(),
             process_metrics: HashMap::new(),
+            process_tree_sampler: TreeSampler::new(),
+            process_tree: Vec::new(),
+            process_tree_available: false,
             process_last_refreshed: None,
             changelog: Loadable::default(),
             changelog_loaded: false,
@@ -3709,7 +3715,8 @@ impl App {
             Message::RefreshProcesses => self.load_processes(true),
             Message::ProcessTick => {
                 if self.page == Page::Processes {
-                    self.load_processes(false)
+                    self.sample_process_tree();
+                    self.load_processes(true)
                 } else {
                     Task::none()
                 }
@@ -3720,6 +3727,7 @@ impl App {
                     Err(error) => self.processes.failed(error),
                 }
                 self.sample_processes();
+                self.sample_process_tree();
                 self.process_last_refreshed =
                     Some(chrono::Local::now().format("%H:%M:%S").to_string());
                 Task::none()
@@ -3729,8 +3737,12 @@ impl App {
                 if !value {
                     self.process_metrics.clear();
                     self.process_sampler.reset();
+                    self.process_tree_sampler.reset();
+                    self.sample_process_tree();
                 } else {
                     self.sample_processes();
+                    self.process_tree_sampler.reset();
+                    self.sample_process_tree();
                 }
                 if let Err(error) = settings::save(&self.app_settings) {
                     self.notifications.push_error(&error);
@@ -3891,6 +3903,36 @@ impl App {
             .filter_map(|editor| editor.pid)
             .collect();
         self.process_metrics = self.process_sampler.sample(&pids);
+    }
+
+    fn sample_process_tree(&mut self) {
+        let entries = self
+            .process_tree_sampler
+            .sample(std::process::id(), self.app_settings.process_metrics);
+        self.process_tree_available = self.process_tree_sampler.is_available();
+        self.process_tree = entries
+            .into_iter()
+            .map(|entry| {
+                let (cpu, memory, uptime) = match entry.metrics {
+                    Some(metrics) if self.app_settings.process_metrics => (
+                        metrics.cpu_percent.map(|percent| format!("{percent:.1}%")),
+                        Some(format_bytes(metrics.memory_bytes)),
+                        Some(format_duration(metrics.uptime)),
+                    ),
+                    _ => (None, None, None),
+                };
+                ProcessTreeNodeVm {
+                    pid: entry.pid,
+                    parent_pid: entry.parent,
+                    depth: entry.depth,
+                    name: entry.name,
+                    command: entry.command,
+                    cpu,
+                    memory,
+                    uptime,
+                }
+            })
+            .collect();
     }
 
     /// Records that a simple read has a retry target. Parameterised reads
@@ -5080,7 +5122,10 @@ impl App {
             Page::Editors => self.load_editors_page(false),
             Page::Projects => self.load_projects_page(false),
             Page::Templates => self.load_templates(false),
-            Page::Processes => self.load_processes(false),
+            Page::Processes => {
+                self.sample_process_tree();
+                self.load_processes(false)
+            }
             Page::Skills => self.load_skills_page(false),
             Page::Diagnostics => self.load_diagnostics_page(false),
             Page::Changelog => self.load_changelog_page(false),
@@ -5094,7 +5139,10 @@ impl App {
             Page::Editors => self.load_editors_page(true),
             Page::Projects => self.load_projects_page(true),
             Page::Templates => self.load_templates(true),
-            Page::Processes => self.load_processes(true),
+            Page::Processes => {
+                self.sample_process_tree();
+                self.load_processes(true)
+            }
             Page::Skills => self.load_skills_page(true),
             Page::Diagnostics => self.load_diagnostics_page(true),
             Page::Changelog => self.load_changelog_page(true),
@@ -6100,6 +6148,8 @@ impl App {
             metrics_enabled: self.app_settings.process_metrics,
             pipeline_available,
             last_refreshed: self.process_last_refreshed.clone(),
+            tree: self.process_tree.clone(),
+            tree_available: self.process_tree_available,
         }
     }
 
@@ -12656,5 +12706,46 @@ mod tests {
         let vm = app.toolchain_vm();
         assert_eq!(vm.unity_update_flow.target_input, "1.0.0-beta.18");
         assert!(vm.unity_update_flow.can_apply);
+    }
+    #[test]
+    fn process_tree_is_sampled_on_processes_page_and_tick() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Processes;
+        app.processes.data = Some(RunningEditors::default());
+        let _ = app.update(Message::ProcessTick);
+        assert!(app.processes.loading, "the tick refreshes the page read");
+        let vm = app.processes_vm();
+        assert!(vm.tree_available);
+        assert_eq!(vm.tree[0].pid, std::process::id());
+        assert_eq!(vm.tree[0].depth, 0);
+    }
+
+    #[test]
+    fn metrics_toggle_off_hides_tree_metrics_but_keeps_rows() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Processes;
+        app.sample_process_tree();
+        let _ = app.update(Message::ProcessMetricsToggled(false));
+        let vm = app.processes_vm();
+        assert!(vm.tree_available);
+        assert!(!vm.tree.is_empty());
+        assert!(vm
+            .tree
+            .iter()
+            .all(|node| node.cpu.is_none() && node.memory.is_none() && node.uptime.is_none()));
+    }
+
+    #[test]
+    fn process_tree_does_not_block_editor_read_errors() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Processes;
+        app.processes.error = Some(UnityError::new(
+            "NETWORK_UNREACHABLE",
+            "A Unity service could not be reached.",
+        ));
+        app.sample_process_tree();
+        let vm = app.processes_vm();
+        assert!(vm.rows.error().is_some());
+        assert!(!vm.tree.is_empty());
     }
 }

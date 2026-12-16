@@ -12,15 +12,15 @@ use unity_hub_model::{
     LicenseVm, LoadState, ModalVm, ModuleOptionVm, NewProjectEditorVm, NewProjectPreflightState,
     NewProjectPreflightVm, NewProjectResultVm, NewProjectStep, NewProjectVm,
     NotificationActionState, NotificationVm, Page, PageVm, ProcessMetricsVm, ProcessRowVm,
-    ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm, PruneEditorsVm,
-    PruneReportVm, ReleaseRowVm, RemoveProjectVm, RollbackCliVm, SectionKind, SettingsVm, ShellVm,
-    SkillExportVm, SkillInstallFormVm, SkillRowVm, SkillScopeVm, SkillsVm, TemplateAuthoringMode,
-    TemplateAuthoringVm, TemplateDetailVm, TemplateFormVm, TemplateKindFilter, TemplateRowVm,
-    TemplatesVm, TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm,
-    ToolBreakingVm, ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm, ToolNoteSectionVm,
-    ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm, ToolUpdateVm,
-    ToolchainVm, UiError, UpgradeCloudChoice, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm,
-    VerifyResultVm, ViewModel,
+    ProcessTreeNodeVm, ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm,
+    PruneEditorsVm, PruneReportVm, ReleaseRowVm, RemoveProjectVm, RollbackCliVm, SectionKind,
+    SettingsVm, ShellVm, SkillExportVm, SkillInstallFormVm, SkillRowVm, SkillScopeVm, SkillsVm,
+    TemplateAuthoringMode, TemplateAuthoringVm, TemplateDetailVm, TemplateFormVm,
+    TemplateKindFilter, TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone,
+    ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm,
+    ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm,
+    ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError, UpgradeCloudChoice, UpgradeProjectVm,
+    VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
 };
 
 pub struct Fixture {
@@ -3129,6 +3129,55 @@ fn process_rows() -> Vec<ProcessRowVm> {
     ]
 }
 
+fn process_tree_rows(metrics: bool) -> Vec<ProcessTreeNodeVm> {
+    let values = |cpu: &str, memory: &str, uptime: &str| {
+        if metrics {
+            (
+                Some(cpu.to_string()),
+                Some(memory.to_string()),
+                Some(uptime.to_string()),
+            )
+        } else {
+            (None, None, None)
+        }
+    };
+    let (root_cpu, root_mem, root_up) = values("2.1%", "180 MB", "14m");
+    let (cli_cpu, cli_mem, cli_up) = values("0.4%", "28 MB", "2s");
+    let (editor_cpu, editor_mem, editor_up) = values("12.4%", "1.8 GB", "2h 14m");
+    vec![
+        ProcessTreeNodeVm {
+            pid: 9001,
+            parent_pid: None,
+            depth: 0,
+            name: "unity-rust-hub".to_string(),
+            command: "/home/ada/.local/bin/unity-rust-hub".to_string(),
+            cpu: root_cpu,
+            memory: root_mem,
+            uptime: root_up,
+        },
+        ProcessTreeNodeVm {
+            pid: 9010,
+            parent_pid: Some(9001),
+            depth: 1,
+            name: "unity".to_string(),
+            command: "unity status --format json".to_string(),
+            cpu: cli_cpu,
+            memory: cli_mem,
+            uptime: cli_up,
+        },
+        ProcessTreeNodeVm {
+            pid: 4242,
+            parent_pid: Some(9010),
+            depth: 2,
+            name: "Unity".to_string(),
+            command: "/home/ada/Unity/Editors/6000.3.15f1/Editor/Unity -projectPath /home/ada/Games/Orbital".to_string(),
+            cpu: editor_cpu,
+            memory: editor_mem,
+            uptime: editor_up,
+        },
+    ]
+}
+
 fn processes() -> ViewModel {
     base(
         Page::Processes,
@@ -3137,6 +3186,8 @@ fn processes() -> ViewModel {
             metrics_enabled: true,
             pipeline_available: true,
             last_refreshed: Some("14:32:08".to_string()),
+            tree: process_tree_rows(true),
+            tree_available: true,
         }),
     )
 }
@@ -3149,6 +3200,8 @@ fn processes_empty() -> ViewModel {
             metrics_enabled: false,
             pipeline_available: false,
             last_refreshed: Some("14:32:08".to_string()),
+            tree: Vec::new(),
+            tree_available: true,
         }),
     )
 }
@@ -3195,6 +3248,8 @@ fn processes_unreachable() -> ViewModel {
             metrics_enabled: false,
             pipeline_available: false,
             last_refreshed: Some("14:32:08".to_string()),
+            tree: process_tree_rows(false),
+            tree_available: true,
         }),
     )
 }
@@ -3211,6 +3266,8 @@ fn processes_metrics_unknown() -> ViewModel {
             metrics_enabled: true,
             pipeline_available: true,
             last_refreshed: Some("14:32:08".to_string()),
+            tree: process_tree_rows(true),
+            tree_available: true,
         }),
     )
 }

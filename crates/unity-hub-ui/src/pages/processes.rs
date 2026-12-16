@@ -1,12 +1,12 @@
 use iced::widget::Widget as _;
 use iced::widget::{column, container, row, space};
-use iced::{Center, Element, Fill};
+use iced::{Center, Element, Fill, Padding};
 
-use unity_hub_model::{ProcessRowVm, ProcessesVm, Tone, UiAction};
+use unity_hub_model::{ProcessRowVm, ProcessTreeNodeVm, ProcessesVm, Tone, UiAction};
 
 use crate::components::{
-    action_tooltip, badge, checkbox, divided, empty, error_text, hint, icon_button, icon_only,
-    icon_tile, list_row, loading, mono, page_header, refresh_button, ButtonKind,
+    action_tooltip, badge, card_with, checkbox, divided, empty, error_text, hint, icon_button,
+    icon_only, icon_tile, list_row, loading, mono, page_header, refresh_button, ButtonKind,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -34,6 +34,7 @@ pub fn view(vm: &ProcessesVm) -> Element<'_, UiAction> {
     column![
         page_header("Processes", subtitle, Some(actions.boxed())),
         processes_card(vm),
+        process_tree_card(vm),
     ]
     .spacing(spacing::SECTION)
     .boxed()
@@ -104,6 +105,86 @@ fn processes_card(vm: &ProcessesVm) -> Element<'_, UiAction> {
         .width(Fill)
         .style(theme::card)
         .boxed()
+}
+
+fn process_tree_card(vm: &ProcessesVm) -> Element<'_, UiAction> {
+    let body: Element<'_, UiAction> = if !vm.tree_available {
+        hint("The process tree is unavailable on this system.")
+    } else if vm.tree.is_empty() {
+        hint("No Hub subprocesses are running.")
+    } else {
+        divided(
+            vm.tree
+                .iter()
+                .map(|node| process_tree_row(node, vm.metrics_enabled))
+                .collect(),
+        )
+        .boxed()
+    };
+
+    card_with(
+        "Hub subprocesses",
+        hint("This app and its child processes"),
+        body,
+    )
+}
+
+fn process_tree_row(node: &ProcessTreeNodeVm, metrics_enabled: bool) -> Element<'_, UiAction> {
+    let is_root = node.depth == 0;
+    let title = row![
+        text(if is_root {
+            "Unity Rust Hub"
+        } else {
+            node.name.as_str()
+        })
+        .size(font::BODY_LARGE)
+        .font(fonts::medium()),
+        text(format!("pid {}", node.pid))
+            .size(font::MONO)
+            .font(fonts::mono())
+            .style(theme::faint_text),
+    ]
+    .spacing(8)
+    .align_y(Center);
+
+    let mut line = row![
+        icon_tile(
+            if is_root { icons::BOX } else { icons::TERMINAL },
+            Tone::Neutral,
+            28.0
+        ),
+        column![title.boxed(), mono(node.command.as_str())]
+            .spacing(2)
+            .width(Fill),
+    ]
+    .spacing(12)
+    .align_y(Center)
+    .width(Fill);
+
+    if metrics_enabled {
+        line = line.push(
+            row![
+                metric("CPU", node.cpu.as_deref().unwrap_or("—")),
+                metric("Memory", node.memory.as_deref().unwrap_or("—")),
+                metric("Uptime", node.uptime.as_deref().unwrap_or("—")),
+            ]
+            .spacing(14)
+            .boxed(),
+        );
+    }
+
+    let indent = node.depth.min(8) as f32 * 16.0;
+    list_row(
+        container(line.boxed())
+            .padding(Padding {
+                top: 0.0,
+                right: 0.0,
+                bottom: 0.0,
+                left: indent,
+            })
+            .width(Fill)
+            .boxed(),
+    )
 }
 
 fn process_row(instance: &ProcessRowVm, metrics_enabled: bool) -> Element<'_, UiAction> {
