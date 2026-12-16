@@ -1454,16 +1454,11 @@ fn template_choice<'a>(template: &'a TemplateRowVm, vm: &'a NewProjectVm) -> Ele
     iced::widget::button(
         container(column![title, meta].spacing(4))
             .padding([10.0, 12.0])
-            .width(Fill)
-            .style(if selected {
-                theme::raised
-            } else {
-                theme::outline
-            }),
+            .width(Fill),
     )
     .width(Fill)
     .padding(0)
-    .style(theme::button_ghost)
+    .style(theme::button_row(selected))
     .on_press(UiAction::NewProjectTemplateChanged(name))
     .boxed()
 }

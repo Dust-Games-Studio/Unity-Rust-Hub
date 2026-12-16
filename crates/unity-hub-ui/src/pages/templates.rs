@@ -8,8 +8,8 @@ use unity_hub_model::{
 };
 
 use crate::components::{
-    badge, button, caption, checkbox, divided, empty, error_text, hint, icon_button, list_row,
-    loading, mono, page_header, refresh_button, ButtonKind, PICK_LIST_PADDING,
+    badge, button, caption, checkbox, divided, empty, error_text, hint, icon_button, loading,
+    mono, page_header, refresh_button, ButtonKind, PICK_LIST_PADDING,
 };
 use crate::fonts;
 use crate::icons::{self, icon};
@@ -178,12 +178,16 @@ fn template_row(template: &TemplateRowVm) -> Element<'_, UiAction> {
     .spacing(12)
     .align_y(Center);
 
-    iced::widget::button(list_row(content.boxed()))
-        .width(Fill)
-        .padding(0)
-        .style(theme::button_ghost)
-        .on_press(UiAction::OpenTemplateDetail(template.name.clone()))
-        .boxed()
+    iced::widget::button(
+        container(content.boxed())
+            .padding([spacing::ROW, 12.0])
+            .width(Fill),
+    )
+    .width(Fill)
+    .padding(0)
+    .style(theme::button_row(false))
+    .on_press(UiAction::OpenTemplateDetail(template.name.clone()))
+    .boxed()
 }
 
 fn detail_card(vm: &TemplatesVm) -> Element<'_, UiAction> {

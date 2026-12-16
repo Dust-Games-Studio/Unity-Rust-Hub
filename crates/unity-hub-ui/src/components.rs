@@ -542,6 +542,24 @@ pub fn badge(label: impl Into<String>, tone: Tone) -> Element<'static, UiAction>
         .boxed()
 }
 
+/// A compact count badge with a fixed scaled height so numbers stay optically
+/// centered in the pill at every text-size preference.
+pub fn count_badge(label: impl Into<String>, tone: Tone) -> Element<'static, UiAction> {
+    let height = ui::scaled_pixels(22.0);
+    container(
+        text(label.into())
+            .size(font::BADGE)
+            .font(fonts::medium())
+            .line_height(1.0),
+    )
+    .height(height)
+    .center_y(height)
+    .align_x(iced::alignment::Horizontal::Center)
+    .padding([0.0, ui::scaled_pixels(8.0)])
+    .style(theme::badge(tone))
+    .boxed()
+}
+
 pub fn icon_badge(glyph: char, label: impl Into<String>, tone: Tone) -> Element<'static, UiAction> {
     container(
         row![
@@ -695,6 +713,32 @@ mod tests {
         let lane = 2.0 * SCROLLBAR_MARGIN + SCROLLBAR_WIDTH;
 
         assert!(gutter > lane);
+    }
+
+    #[test]
+    fn count_badge_has_scaled_fixed_height() {
+        use iced::advanced::Widget as _;
+        use iced::Length;
+
+        ui::set_scale(1.0);
+        let normal = count_badge("3", Tone::Danger);
+        assert!(matches!(
+            normal.size().height,
+            Length::Fixed(height) if (height - 22.0).abs() < 0.01
+        ));
+
+        let two_digits = count_badge("42", Tone::Danger);
+        assert!(matches!(two_digits.size().height, Length::Fixed(_)));
+        assert!(two_digits.size().width != Length::Shrink);
+
+        ui::set_scale(1.1);
+        let scaled = count_badge("3", Tone::Danger);
+        let scaled_height = match scaled.size().height {
+            Length::Fixed(height) => height,
+            other => panic!("expected fixed scaled height, got {other:?}"),
+        };
+        assert!((scaled_height - 22.0 * 1.1).abs() < 0.01);
+        ui::set_scale(1.0);
     }
 
     #[test]

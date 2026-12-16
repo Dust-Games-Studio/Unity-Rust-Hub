@@ -9,7 +9,9 @@ use unity_hub_model::{
     UiAction, ViewModel,
 };
 
-use crate::components::{self, badge, icon_tile, mono_wrapping, scroll, status_dot, ButtonKind};
+use crate::components::{
+    self, badge, count_badge, icon_tile, mono_wrapping, scroll, status_dot, ButtonKind,
+};
 use crate::fonts;
 use crate::icons::{self, icon};
 use crate::pages;
@@ -129,7 +131,7 @@ fn sidebar(vm: &ViewModel) -> Element<'_, UiAction> {
 
     if vm.shell.unread > 0 {
         notifications_label =
-            notifications_label.push(badge(vm.shell.unread.to_string(), Tone::Danger));
+            notifications_label.push(count_badge(vm.shell.unread.to_string(), Tone::Danger));
     }
 
     let notifications_item = button(notifications_label)
@@ -209,7 +211,7 @@ fn rail(vm: &ViewModel) -> Element<'_, UiAction> {
     .align_y(Center);
 
     if shell.unread > 0 {
-        header = header.push(badge(shell.unread.to_string(), Tone::Danger));
+        header = header.push(count_badge(shell.unread.to_string(), Tone::Danger));
     }
 
     if !shell.notifications.is_empty() {

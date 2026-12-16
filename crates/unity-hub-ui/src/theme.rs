@@ -250,6 +250,36 @@ pub fn button_secondary(_theme: &Theme, status: button::Status) -> button::Style
     }
 }
 
+/// Text-only row/card selection surface: a rounded rectangle instead of the
+/// full button pill, so a hovered table row never turns into a giant capsule.
+pub fn button_row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme, status| {
+        let palette = &TOKENS.palette;
+        let (background, text_color) = if selected {
+            (Some(palette.panel_raised), palette.text)
+        } else {
+            match status {
+                button::Status::Hovered => (Some(TOKENS.hover), palette.text),
+                button::Status::Pressed => (Some(TOKENS.pressed), palette.text),
+                button::Status::Disabled => (None, palette.faint),
+                button::Status::Active => (None, palette.muted),
+            }
+        };
+
+        button::Style {
+            background: background.map(Background::Color),
+            text_color,
+            border: Border {
+                color: Color::TRANSPARENT,
+                width: 0.0,
+                radius: Radius::from(radius::CONTROL),
+            },
+            shadow: Shadow::default(),
+            snap: true,
+        }
+    }
+}
+
 /// Text-only pill that fills on hover.
 pub fn button_ghost(_theme: &Theme, status: button::Status) -> button::Style {
     let palette = &TOKENS.palette;
@@ -622,5 +652,22 @@ mod tests {
             text_input(&theme, widget::text_input::Status::Active).selection,
             TOKENS.selection
         );
+    }
+
+    #[test]
+    fn row_hover_is_a_rounded_row_not_a_pill() {
+        let theme = app_theme();
+        let hovered = button_row(false)(&theme, button::Status::Hovered);
+        assert_eq!(hovered.border.radius.top_left, radius::CONTROL);
+        assert_ne!(hovered.border.radius.top_left, radius::PILL);
+        assert_eq!(hovered.border.radius.bottom_right, radius::CONTROL);
+        assert_eq!(hovered.border.width, 0.0);
+        assert!(hovered.background.is_some());
+
+        let selected = button_row(true)(&theme, button::Status::Active);
+        assert!(selected.background.is_some());
+        assert_ne!(selected.background, hovered.background);
+        let inactive = button_row(false)(&theme, button::Status::Active);
+        assert!(inactive.background.is_none());
     }
 }
