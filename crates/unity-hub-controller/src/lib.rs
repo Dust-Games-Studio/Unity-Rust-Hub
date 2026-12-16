@@ -9,6 +9,7 @@ mod jobs;
 pub mod metrics;
 pub mod notifications;
 mod settings;
+mod skills;
 mod util;
 
 pub use app::{App, Message};

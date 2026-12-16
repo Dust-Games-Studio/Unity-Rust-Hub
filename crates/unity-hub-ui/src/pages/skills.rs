@@ -1,15 +1,13 @@
 use iced::widget::Widget as _;
-use iced::widget::{column, container, row, space};
+use iced::widget::{column, row};
 use iced::{Center, Element, Fill};
 
-use unity_hub_model::{
-    LoadState, SkillClientVm, SkillInstallVm, SkillOutcomeRowVm, SkillsVm, Tone, UiAction,
-};
+use unity_hub_model::{LoadState, SkillRowVm, SkillScopeVm, SkillsVm, Tone, UiAction};
 
 use crate::components::{
-    action_tooltip, badge, button, card, card_with, checkbox, divided, empty, error_text, hint,
-    icon_button, list_row, loading, mono, mono_wrapping, page_header, text_input, ButtonKind,
-    COMPACT,
+    action_tooltip, badge, button, card, card_with, checkbox, command_block, divided, empty,
+    error_text, hint, icon_button, list_row, loading, mono, notice, page_header, segmented,
+    text_input, ButtonKind,
 };
 use crate::fonts;
 use crate::icons;
@@ -20,424 +18,300 @@ use crate::ui::text;
 pub fn view(vm: &SkillsVm) -> Element<'_, UiAction> {
     let reload = action_tooltip(
         icon_button(icons::REFRESH, "Reload", ButtonKind::Secondary),
-        "Reload skills",
+        "Reload installed skills",
         Some(UiAction::Refresh),
     );
 
     column![
         page_header(
             "Skills",
-            "The Unity agent skill, the AI clients on this machine, and the copies the CLI tracks.",
+            "Installed agent skills and the gh skill commands that manage them.",
             Some(reload),
         ),
-        hint("Read first. Installing or refreshing writes only when you click, and every outcome is shown row by row."),
-        clients_card(vm),
-        installs_card(vm),
+        hint("Read first. `gh skill list` scans user and project scopes; installing or updating writes only when you click."),
+        installed_card(vm),
         install_card(vm),
-        refresh_card(vm),
-        result_card(vm),
+        update_card(vm),
+        export_card(vm),
     ]
     .spacing(spacing::SECTION)
     .boxed()
 }
 
-fn clients_card(vm: &SkillsVm) -> Element<'_, UiAction> {
-    let installed = vm
-        .clients
-        .data()
-        .map(|clients| clients.iter().filter(|client| client.installed).count());
-
-    let trailing = match installed {
-        Some(count) => badge(format!("{count} installed"), Tone::Neutral),
-        None => badge("unity skill install --list", Tone::Neutral),
+fn installed_card(vm: &SkillsVm) -> Element<'_, UiAction> {
+    let trailing = match vm.skills.data() {
+        Some(rows) => badge(format!("{} installed", rows.len()), Tone::Neutral),
+        None => badge("gh skill list", Tone::Neutral),
     };
 
     card_with(
-        "Supported clients",
+        "Installed skills",
         trailing,
         section_body(
-            &vm.clients,
-            "Reading `unity skill install --list`…",
-            "No supported clients reported",
-            "The CLI did not list an AI client for the Unity skill.",
-            |clients| client_rows(clients, vm.job_running),
+            &vm.skills,
+            "Reading `gh skill list`…",
+            "No installed skills",
+            "Install a skill from a GitHub repository below, or let another agent install one into a supported host.",
+            |rows| installed_rows(rows),
         ),
     )
 }
 
-fn installs_card(vm: &SkillsVm) -> Element<'_, UiAction> {
-    let trailing = match vm.installs.data() {
-        Some(installs) => badge(format!("{} tracked", installs.len()), Tone::Neutral),
-        None => badge("unity skills", Tone::Neutral),
-    };
-
-    card_with(
-        "Tracked installs",
-        trailing,
-        section_body(
-            &vm.installs,
-            "Reading `unity skills`…",
-            "The CLI tracks no skill installs",
-            "Install the skill into a client above; the CLI will report the copy here.",
-            |installs| tracked_rows(installs),
-        ),
-    )
-}
-
-fn install_card(vm: &SkillsVm) -> Element<'_, UiAction> {
-    let local: Element<'_, UiAction> = if vm.local_available {
-        checkbox(
-            "Project copy (`--local`)",
-            vm.install.local,
-            UiAction::SkillLocalToggled,
-        )
-        .boxed()
-    } else {
-        column![
-            row![
-                text("Project copy (`--local`)").size(font::BODY),
-                badge("unavailable", Tone::Neutral),
-            ]
-            .spacing(8)
-            .align_y(Center),
-            hint(
-                vm.local_disabled_reason
-                    .as_deref()
-                    .unwrap_or("`--local` needs a Unity project context.")
-            ),
-        ]
-        .spacing(3)
-        .boxed()
-    };
-
-    let project = match &vm.project_context {
-        Some(path) => detail("Project context", path),
-        None => hint("No project context: `--local` stays off."),
-    };
-
-    let skill_input = column![
-        text("Only one skill (`--skill`)")
+fn installed_rows(rows: &[SkillRowVm]) -> Element<'_, UiAction> {
+    let missing = rows.iter().filter(|row| !row.github_backed).count();
+    let mut body = column![].spacing(spacing::SMALL + 2.0).width(Fill);
+    if missing > 0 {
+        body = body.push(notice(
+            Tone::Warning,
+            icons::TRIANGLE_ALERT,
+            text(format!(
+                "{missing} skill(s) are not installed from a GitHub repository. `gh skill update` cannot update them and the export leaves them out."
+            ))
             .size(font::BODY)
-            .style(theme::primary_text),
-        text_input("Leave empty for every skill", &vm.install.skill_input)
-            .on_input(UiAction::SkillNameChanged)
             .width(Fill),
-    ]
-    .spacing(6);
+        ));
+    }
+    body = body.push(divided(rows.iter().map(skill_row).collect::<Vec<_>>()).boxed());
+    body.boxed()
+}
 
-    let mut options = column![
-        local,
-        checkbox(
-            "Replace an outdated copy (`--yes`)",
-            vm.install.overwrite,
-            UiAction::SkillOverwriteToggled,
-        ),
-        checkbox(
-            "Preview only (`--dry-run`)",
-            vm.install.dry_run,
-            UiAction::SkillDryRunToggled,
-        ),
-        skill_input,
-    ]
-    .spacing(10);
-
-    if let Some(error) = &vm.install.skill_input_error {
-        options = options.push(hint(error.as_str()));
+fn skill_row(r: &SkillRowVm) -> Element<'_, UiAction> {
+    let mut title = row![text(r.name.as_str())
+        .size(font::BODY_LARGE)
+        .font(fonts::semibold())]
+    .spacing(8)
+    .align_y(Center);
+    if !r.scope.trim().is_empty() {
+        title = title.push(badge(r.scope.clone(), Tone::Neutral));
+    }
+    if r.pinned {
+        title = title.push(badge("pinned", Tone::Info));
+    }
+    if !r.version.trim().is_empty() {
+        title = title.push(mono(r.version.as_str()));
+    }
+    if !r.github_backed {
+        title = title.push(badge("not from GitHub", Tone::Warning));
     }
 
-    let all: Element<'_, UiAction> = if vm.job_running {
-        hint("A job is running; wait for it to finish.")
-    } else {
-        button("Install to all clients", ButtonKind::Primary)
-            .on_press(UiAction::InstallAllSkills)
-            .boxed()
-    };
+    let mut details = column![title.boxed(), mono(path_or_dash(r.path.as_str()))]
+        .spacing(3)
+        .width(Fill);
 
-    card(
-        "Install options",
-        column![
-            options,
-            hint("Each client row runs `unity skill install <client>` with these options. Without `--yes` the CLI leaves an outdated copy alone and reports it as `skipped`."),
-            project,
-            hint("Install to every supported client runs:"),
-            command_line(vm.install.all_command.as_str()),
-            hint("`--local` writes into the project above only; the CLI skips Claude Desktop because its skills are global only."),
-            all,
-        ]
-        .spacing(spacing::SMALL + 2.0)
-        .boxed(),
-    )
-}
-
-fn refresh_card(vm: &SkillsVm) -> Element<'_, UiAction> {
-    let mut actions = row![].spacing(8).align_y(Center);
-
-    let primary: Element<'_, UiAction> = if vm.job_running {
-        hint("A job is running.")
-    } else {
-        button(vm.refresh_label.as_str(), ButtonKind::Primary)
-            .on_press(UiAction::StartSkillRefresh)
-            .boxed()
-    };
-    actions = actions.push(primary);
-
-    if vm.refresh_previewed && !vm.job_running {
-        actions = actions.push(
-            button("Preview again", ButtonKind::Ghost)
-                .on_press(UiAction::PreviewSkillRefresh)
+    if let Some(repository) = &r.repository {
+        details = details.push(hint(format!("Source: github.com/{repository}")));
+    } else if !r.source_url.trim().is_empty() {
+        details = details.push(hint(format!("Source: {}", r.source_url)));
+    }
+    if !r.agent_hosts.is_empty() {
+        details = details.push(hint(format!("Agents: {}", r.agent_hosts.join(", "))));
+    }
+    if let Some(warning) = &r.warning {
+        details = details.push(
+            text(warning.as_str())
+                .size(font::SMALL)
+                .style(theme::warning_text)
                 .boxed(),
         );
     }
 
+    list_row(details.boxed())
+}
+
+fn install_card(vm: &SkillsVm) -> Element<'_, UiAction> {
+    let install = &vm.install;
+
+    let repository = text_field(
+        "GitHub repository",
+        "owner/repo",
+        &install.repository,
+        UiAction::SkillRepositoryChanged,
+        install.repository_error.as_deref(),
+    );
+    let skill = text_field(
+        "Skill (name or path)",
+        "Leave empty when installing every skill",
+        &install.skill,
+        UiAction::SkillNameChanged,
+        install.skill_error.as_deref(),
+    );
+    let version = text_field(
+        "Version or git ref (optional)",
+        "v1.2.0 or commit SHA",
+        &install.version,
+        UiAction::SkillVersionChanged,
+        install.version_error.as_deref(),
+    );
+    let agent = text_field(
+        "Agent (optional)",
+        "opencode, claude-code, cursor…",
+        &install.agent,
+        UiAction::SkillAgentChanged,
+        install.agent_error.as_deref(),
+    );
+
+    let scope_picker = segmented(vec![
+        (
+            SkillScopeVm::Project.label().to_string(),
+            install.scope == SkillScopeVm::Project,
+            UiAction::SkillScopeChanged(SkillScopeVm::Project),
+        ),
+        (
+            SkillScopeVm::User.label().to_string(),
+            install.scope == SkillScopeVm::User,
+            UiAction::SkillScopeChanged(SkillScopeVm::User),
+        ),
+    ]);
+
+    let mut scope = column![
+        text("Scope").size(font::BODY).style(theme::primary_text),
+        scope_picker,
+    ]
+    .spacing(6);
+
+    if let Some(path) = &install.project_scope_path {
+        scope = scope.push(hint(format!("Project repo: {path}")));
+    }
+    if let Some(note) = &install.project_scope_note {
+        scope = scope.push(hint(note.as_str()));
+    }
+
+    let options = row![
+        checkbox(
+            "Install every skill (--all)",
+            install.all,
+            UiAction::SkillAllToggled,
+        ),
+        checkbox(
+            "Replace existing copies (--force)",
+            install.force,
+            UiAction::SkillForceToggled,
+        ),
+    ]
+    .spacing(18)
+    .wrap();
+
+    let action: Element<'_, UiAction> = if vm.job_running {
+        hint("A job is running; wait for it to finish.")
+    } else {
+        button("Install from GitHub", ButtonKind::Primary)
+            .on_press_maybe(
+                install
+                    .can_install
+                    .then_some(UiAction::InstallSkillFromRepo),
+            )
+            .boxed()
+    };
+
     card(
-        "Refresh tracked installs",
+        "Install from GitHub",
         column![
-            hint(vm.refresh_hint.as_str()),
-            hint("A refresh renders the skill for every copy the CLI tracks and reports one row per copy. It never installs into a client that has no copy."),
-            command_line(vm.refresh_command.as_str()),
-            actions.boxed(),
+            repository,
+            skill,
+            row![column![version].width(Fill), column![agent].width(Fill)]
+                .spacing(16)
+                .wrap(),
+            scope,
+            options,
+            hint("Exact command:"),
+            command_block(install.command.as_str()),
+            action,
         ]
         .spacing(spacing::SMALL + 2.0)
         .boxed(),
     )
 }
 
-fn result_card(vm: &SkillsVm) -> Element<'_, UiAction> {
-    let Some(result) = &vm.result else {
-        return empty(
-            "No skill run yet",
-            "Install a client or run a refresh; the CLI's outcome rows appear here.",
-        );
-    };
-
-    let trailing = if result.dry_run {
-        badge("dry run · changes nothing", Tone::Info)
-    } else {
-        badge("applied", Tone::Neutral)
-    };
-
-    let mut body = column![].spacing(spacing::SMALL + 2.0);
-
-    if result.rows.is_empty() {
-        body = body.push(empty(
-            "The CLI reported no install rows",
-            "A refresh is guaranteed to answer with one row per tracked install. If this run reported none, check the job card for the raw result.",
-        ));
-    } else {
-        body = body.push(divided(result.rows.iter().map(outcome_row).collect::<Vec<_>>()).boxed());
-    }
-
-    if let Some(force) = &result.force {
-        body = body.push(force_offer(
-            force.command.as_str(),
-            force.explanation.as_str(),
-            vm.job_running,
-        ));
-    }
-
-    card_with(
-        if result.dry_run {
-            "Last run (dry run)"
-        } else {
-            "Last run"
-        },
-        trailing,
-        body.boxed(),
-    )
-}
-
-fn force_offer<'a>(
-    command: &'a str,
-    explanation: &'a str,
-    job_running: bool,
+fn text_field<'a>(
+    label: &'a str,
+    placeholder: &'a str,
+    value: &'a str,
+    on_input: fn(String) -> UiAction,
+    error: Option<&'a str>,
 ) -> Element<'a, UiAction> {
-    let action: Element<'a, UiAction> = if job_running {
-        hint("A job is running; wait before taking ownership.")
-    } else {
-        button("Take ownership with `--force`", ButtonKind::Danger)
-            .on_press(UiAction::ForceSkillLastRun)
-            .boxed()
-    };
-
-    crate::components::notice(
-        Tone::Danger,
-        icons::TRIANGLE_ALERT,
-        column![
-            text("A conflict needs your decision")
-                .size(font::BODY_LARGE)
-                .font(fonts::semibold()),
-            text(explanation).size(font::BODY),
-            command_line(command),
-            action,
-        ]
-        .spacing(8)
-        .boxed(),
-    )
-}
-
-fn client_rows(clients: &[SkillClientVm], job_running: bool) -> Element<'_, UiAction> {
-    if clients.is_empty() {
-        return empty(
-            "No supported clients reported",
-            "`unity skill install --list` returned an empty list.",
-        );
-    }
-
-    divided(
-        clients
-            .iter()
-            .map(|client| client_row(client, job_running))
-            .collect::<Vec<_>>(),
-    )
-    .boxed()
-}
-
-fn client_row(client: &SkillClientVm, job_running: bool) -> Element<'_, UiAction> {
-    let mut label = row![text(client.label.as_str())
-        .size(font::BODY_LARGE)
-        .font(fonts::medium())]
-    .spacing(8)
-    .align_y(Center);
-
-    if client.client != client.label {
-        label = label.push(mono(client.client.as_str()));
-    }
-
-    let action: Element<'_, UiAction> = if client.client.trim().is_empty() {
-        // The CLI listed a row without a client id, so there is no valid token
-        // to install into. Never draw a button that can only fail validation.
-        hint("No client id")
-    } else if job_running {
-        hint("Running")
-    } else {
-        button("Install", ButtonKind::Secondary)
-            .on_press(UiAction::InstallSkill(client.client.clone()))
-            .padding(COMPACT)
-            .boxed()
-    };
-
-    list_row(
-        row![
-            column![label.boxed(), mono(path_or_dash(client.path.as_str()))]
-                .spacing(3)
-                .width(Fill),
-            installed_badge(client.installed),
-            action,
-        ]
-        .spacing(16)
-        .align_y(Center)
-        .boxed(),
-    )
-}
-
-fn tracked_rows(installs: &[SkillInstallVm]) -> Element<'_, UiAction> {
-    if installs.is_empty() {
-        return empty(
-            "The CLI tracks no skill installs",
-            "Install the skill into a client above; the CLI will report the copy here.",
-        );
-    }
-
-    divided(
-        installs
-            .iter()
-            .map(|install| {
-                list_row(
-                    row![
-                        column![
-                            row![
-                                text(if install.skill.is_empty() {
-                                    "skill"
-                                } else {
-                                    install.skill.as_str()
-                                })
-                                .size(font::BODY_LARGE)
-                                .font(fonts::medium()),
-                                badge(install.client.as_str(), Tone::Neutral),
-                            ]
-                            .spacing(8)
-                            .align_y(Center),
-                            mono(path_or_dash(install.path.as_str())),
-                        ]
-                        .spacing(3)
-                        .width(Fill),
-                        badge(
-                            install.status.as_str(),
-                            install_status_tone(install.status.as_str()),
-                        ),
-                    ]
-                    .spacing(16)
-                    .align_y(Center)
-                    .boxed(),
-                )
-            })
-            .collect::<Vec<_>>(),
-    )
-    .boxed()
-}
-
-fn outcome_row(row: &SkillOutcomeRowVm) -> Element<'_, UiAction> {
-    let mut body = column![
-        row![
-            text(if row.client.is_empty() {
-                "unknown client"
-            } else {
-                row.client.as_str()
-            })
-            .size(font::BODY_LARGE)
-            .font(fonts::medium()),
-            badge(
-                if row.skill.is_empty() {
-                    "skill"
-                } else {
-                    row.skill.as_str()
-                },
-                Tone::Neutral,
-            ),
-        ]
-        .spacing(8)
-        .align_y(Center),
-        mono(path_or_dash(row.path.as_str())),
+    let mut field = column![
+        text(label).size(font::BODY).style(theme::primary_text),
+        text_input(placeholder, value)
+            .on_input(on_input)
+            .width(Fill),
     ]
-    .spacing(3);
-
-    if let Some(reason) = &row.skip_reason {
-        body = body.push(hint(format!("skipReason: {reason}")));
-    } else if matches!(
-        &row.outcome,
-        unity_hub_model::SkillOutcomeVm::Skipped
-            | unity_hub_model::SkillOutcomeVm::WouldSkip
-            | unity_hub_model::SkillOutcomeVm::Conflict
-    ) {
-        body = body.push(hint("The CLI gave no reason for this row."));
+    .spacing(6);
+    if let Some(error) = error {
+        field = field.push(hint(error));
     }
+    field.boxed()
+}
 
-    list_row(
+fn update_card(vm: &SkillsVm) -> Element<'_, UiAction> {
+    let actions: Element<'_, UiAction> = if vm.job_running {
+        hint("A job is running; wait for it to finish.")
+    } else {
         row![
-            body.width(Fill).boxed(),
-            badge(row.outcome.label(), row.outcome.tone()),
+            button("Preview updates (--dry-run)", ButtonKind::Secondary)
+                .on_press(UiAction::PreviewSkillUpdate),
+            button("Update all", ButtonKind::Primary).on_press(UiAction::UpdateSkills),
         ]
-        .spacing(16)
-        .align_y(Center)
+        .spacing(8)
+        .wrap()
+        .boxed()
+    };
+
+    card(
+        "Update installed skills",
+        column![
+            hint("`gh skill update --all` refreshes every GitHub-backed copy it can update and skips skills without a GitHub source."),
+            hint("Preview (`--dry-run`):"),
+            command_block(vm.update_dry_run_command.as_str()),
+            hint("Update:"),
+            command_block(vm.update_command.as_str()),
+            actions,
+        ]
+        .spacing(spacing::SMALL + 2.0)
         .boxed(),
     )
 }
 
-fn installed_badge(installed: bool) -> Element<'static, UiAction> {
-    if installed {
-        badge("installed", Tone::Success)
-    } else {
-        badge("absent", Tone::Neutral)
-    }
-}
+fn export_card(vm: &SkillsVm) -> Element<'_, UiAction> {
+    let trailing = badge(
+        format!("{} GitHub-backed", vm.export.included),
+        Tone::Neutral,
+    );
 
-fn install_status_tone(status: &str) -> Tone {
-    match status.trim().to_ascii_lowercase().as_str() {
-        "installed" | "current" | "up-to-date" => Tone::Success,
-        "absent" | "missing" => Tone::Warning,
-        "outdated" => Tone::Accent,
-        _ => Tone::Neutral,
+    let mut body = column![
+        hint("Copy this block into another terminal to install every GitHub-backed skill with `gh skill install`."),
+    ]
+    .spacing(spacing::SMALL + 2.0)
+    .width(Fill);
+
+    if !vm.export.skipped.is_empty() {
+        body = body.push(notice(
+            Tone::Warning,
+            icons::TRIANGLE_ALERT,
+            text(format!(
+                "Skipped (no GitHub repository): {}",
+                vm.export.skipped.join(", ")
+            ))
+            .size(font::BODY)
+            .width(Fill),
+        ));
     }
+    for warning in &vm.export.warnings {
+        body = body.push(
+            text(warning.as_str())
+                .size(font::SMALL)
+                .style(theme::warning_text)
+                .boxed(),
+        );
+    }
+    if vm.export.command.trim().is_empty() {
+        body = body.push(hint(
+            "No installed skills come from a GitHub repository, so there is nothing to export.",
+        ));
+    } else {
+        body = body.push(command_block(vm.export.command.as_str()));
+    }
+
+    card_with("Export install commands", trailing, body.boxed())
 }
 
 fn section_body<'a, T>(
@@ -464,40 +338,6 @@ fn section_body<'a, T>(
             body.boxed()
         }
     }
-}
-
-fn command_line<'a>(command: &'a str) -> Element<'a, UiAction> {
-    if command.trim().is_empty() {
-        return hint("The command is not available yet.");
-    }
-
-    container(
-        row![
-            crate::icons::icon(icons::TERMINAL, font::ICON_SMALL).style(theme::faint_text),
-            mono_wrapping(command),
-            space().width(Fill),
-            action_tooltip(
-                icon_button(icons::COPY, "Copy command", ButtonKind::Ghost).padding(COMPACT),
-                "Copy command",
-                Some(UiAction::CopyText(command.to_string())),
-            ),
-        ]
-        .spacing(8)
-        .align_y(Center),
-    )
-    .padding([10.0, 12.0])
-    .width(Fill)
-    .style(theme::inset)
-    .boxed()
-}
-
-fn detail<'a>(label: &'a str, value: &'a str) -> Element<'a, UiAction> {
-    column![
-        text(label).size(font::SMALL).style(theme::faint_text),
-        mono(value),
-    ]
-    .spacing(3)
-    .boxed()
 }
 
 fn path_or_dash(path: &str) -> &str {

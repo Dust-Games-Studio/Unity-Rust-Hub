@@ -97,28 +97,21 @@ pub fn format_iso(value: Option<&str>) -> String {
         .unwrap_or_else(|| "—".to_string())
 }
 
-/// Walks up from `start` looking for a Unity project root.
+/// Walks up from `start` looking for the nearest Git repository root.
 ///
-/// A Unity project is identified by `ProjectSettings/ProjectVersion.txt`, the
-/// file the Editor itself writes. The app never guesses a project from a folder
-/// name: without that marker, `--local` has no honest context and stays off.
-pub fn detect_unity_project(start: &std::path::Path) -> Option<std::path::PathBuf> {
+/// A `.git` directory is a normal checkout; a `.git` file is a linked
+/// worktree or submodule. Both count.
+pub fn git_repo_root(start: &std::path::Path) -> Option<std::path::PathBuf> {
     start
         .ancestors()
-        .find(|directory| {
-            directory
-                .join("ProjectSettings")
-                .join("ProjectVersion.txt")
-                .is_file()
-        })
+        .find(|directory| directory.join(".git").exists())
         .map(std::path::Path::to_path_buf)
 }
 
-/// The project context of this process, if it was launched from a Unity project
-/// (or one of its subfolders).
-pub fn project_context() -> Option<String> {
+/// The Git repository context of this process, when it was launched inside one.
+pub fn git_repo_root_context() -> Option<std::path::PathBuf> {
     let directory = std::env::current_dir().ok()?;
-    detect_unity_project(&directory).map(|path| path.display().to_string())
+    git_repo_root(&directory)
 }
 
 pub fn short_path(path: &str, max: usize) -> Cow<'_, str> {
@@ -293,27 +286,23 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn project_context_requires_the_editor_marker_and_walks_up() {
-        let root = std::env::temp_dir().join(format!(
-            "unity-rust-hub-project-context-{}",
-            std::process::id()
-        ));
-        let project = root.join("Game");
-        let nested = project.join("Assets");
+    fn git_repo_root_finds_nearest_git_directory_or_file() {
+        let root =
+            std::env::temp_dir().join(format!("unity-rust-hub-git-root-{}", std::process::id()));
+        let repo = root.join("repo");
+        let nested = repo.join("a").join("b");
         std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        assert_eq!(git_repo_root(&nested), Some(repo.clone()));
+        assert_eq!(git_repo_root(&repo), Some(repo.clone()));
 
-        assert_eq!(detect_unity_project(&nested), None);
+        let worktree = root.join("worktree");
+        let worktree_nested = worktree.join("src");
+        std::fs::create_dir_all(&worktree_nested).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: ../repo/.git").unwrap();
+        assert_eq!(git_repo_root(&worktree_nested), Some(worktree.clone()));
 
-        std::fs::create_dir_all(project.join("ProjectSettings")).unwrap();
-        std::fs::write(
-            project.join("ProjectSettings").join("ProjectVersion.txt"),
-            "m_EditorVersion: 6000.3.15f1\n",
-        )
-        .unwrap();
-
-        assert_eq!(detect_unity_project(&nested), Some(project.clone()));
-        assert_eq!(detect_unity_project(&project), Some(project));
-
+        assert_eq!(git_repo_root(&root), None);
         std::fs::remove_dir_all(root).ok();
     }
 

@@ -784,160 +784,89 @@ pub struct ProjectRowVm {
 // ---------------------------------------------------------------------------
 // Skills
 
-/// The Unity agent skill: supported clients, the CLI's tracked installs, and
-/// the explicit install/refresh actions.
+/// Installed agent skills and the `gh skill` actions that manage them.
 ///
-/// The screen is read-first. `clients` and `installs` are independent reads, so
-/// a slow or failed list never hides the other. `result` is the last streamed
-/// run's terminal rows, kept verbatim: `skipped` and `conflict` are never
-/// collapsed into a success state.
+/// The screen is read-first: the list is the source of truth, warnings flag
+/// skills without a GitHub source, and export turns every GitHub-backed row
+/// into a copyable `gh skill install` block.
 #[derive(Debug, Clone)]
 pub struct SkillsVm {
-    pub clients: LoadState<Vec<SkillClientVm>>,
-    pub installs: LoadState<Vec<SkillInstallVm>>,
-    pub install: SkillInstallOptionsVm,
-    /// The last refresh's outcome rows, when a job has finished.
-    pub result: Option<SkillRunVm>,
-    /// "Preview refresh (dry run)" until the first preview lands, then
-    /// "Refresh now". The first refresh click is always a `--dry-run`.
-    pub refresh_label: String,
-    /// True after a preview landed. The primary refresh button applies and
-    /// "Preview again" is offered; reset when the page is entered again.
-    pub refresh_previewed: bool,
-    /// Explains the dry-run default and what the refresh command will do.
-    pub refresh_hint: String,
-    /// The exact `unity skill refresh` command the next click runs.
-    pub refresh_command: String,
-    /// The project the app will let `--local` write into, when one is known.
-    pub project_context: Option<String>,
-    /// True when `--local` can be offered at all.
-    pub local_available: bool,
-    /// Why `--local` is unavailable; never shown while `local_available`.
-    pub local_disabled_reason: Option<String>,
-    /// A running job disables every mutation control; the job card owns Cancel.
+    pub skills: LoadState<Vec<SkillRowVm>>,
+    pub install: SkillInstallFormVm,
+    pub update_command: String,
+    pub update_dry_run_command: String,
     pub job_running: bool,
+    pub export: SkillExportVm,
 }
 
-/// One supported AI client from `unity skill install --list`.
+/// One installed skill from `gh skill list --json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillClientVm {
-    /// The client id used in the command, e.g. `claude-code`.
-    pub client: String,
-    /// A display label for the id.
-    pub label: String,
-    /// The path the CLI reports for this client's skill.
-    pub path: String,
-    /// The CLI's installed/absent verdict.
-    pub installed: bool,
-}
-
-/// One tracked install from `unity skills --format json`, verbatim.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillInstallVm {
-    pub path: String,
-    pub client: String,
-    pub skill: String,
-    pub status: String,
-}
-
-/// The install card's options and the exact command they produce.
-#[derive(Debug, Clone)]
-pub struct SkillInstallOptionsVm {
-    /// `--local`: write into the current project. Only honoured when a project
-    /// context is known.
-    pub local: bool,
-    /// `--yes`: replace an outdated copy instead of letting the CLI skip it.
-    pub overwrite: bool,
-    /// `--dry-run`: preview the install rows and change nothing.
-    pub dry_run: bool,
-    /// The optional `--skill <name>` filter; empty installs every skill.
-    pub skill_input: String,
-    /// A validation message for `skill_input`, when it is not a skill name.
-    pub skill_input_error: Option<String>,
-    /// The exact `unity skill install --all` command the button runs.
-    pub all_command: String,
-}
-
-/// One finished `unity skill install`/`refresh` run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillRunVm {
-    /// `true` when the run carried `--dry-run`.
-    pub dry_run: bool,
-    /// One row per tracked install, in CLI order.
-    pub rows: Vec<SkillOutcomeRowVm>,
-    /// Set when at least one row is a `conflict` the CLI left alone.
-    pub force: Option<SkillForceVm>,
-}
-
-/// The `--force` offer that follows a `conflict` row.
-///
-/// The offer only exists after the explanation is present: the CLI did not
-/// write that copy, so `--force` takes ownership of it and replaces it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillForceVm {
-    pub explanation: String,
-    /// The exact command the force action would run.
-    pub command: String,
-    /// Names the scope ("the `cursor` install" / "the refresh").
+pub struct SkillRowVm {
+    pub name: String,
     pub scope: String,
-}
-
-/// One outcome row, verbatim from the CLI.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillOutcomeRowVm {
+    pub version: String,
+    pub pinned: bool,
     pub path: String,
-    pub client: String,
+    pub source_url: String,
+    /// Normalized `owner/repo` when the source URL is a GitHub repository.
+    pub repository: Option<String>,
+    pub github_backed: bool,
+    pub agent_hosts: Vec<String>,
+    /// Explains why this skill cannot be updated or exported.
+    pub warning: Option<String>,
+}
+
+/// Which directory scope a `gh skill` command targets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillScopeVm {
+    Project,
+    User,
+}
+
+impl SkillScopeVm {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Project => "Project",
+            Self::User => "User",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::User => "user",
+        }
+    }
+}
+
+/// The install-from-GitHub form and its validation state.
+#[derive(Debug, Clone)]
+pub struct SkillInstallFormVm {
+    pub repository: String,
+    pub repository_error: Option<String>,
     pub skill: String,
-    pub outcome: SkillOutcomeVm,
-    /// The CLI's `skipReason`, when it gave one.
-    pub skip_reason: Option<String>,
+    pub skill_error: Option<String>,
+    pub version: String,
+    pub version_error: Option<String>,
+    pub agent: String,
+    pub agent_error: Option<String>,
+    pub scope: SkillScopeVm,
+    pub project_scope_available: bool,
+    pub project_scope_path: Option<String>,
+    pub project_scope_note: Option<String>,
+    pub all: bool,
+    pub force: bool,
+    pub command: String,
+    pub can_install: bool,
 }
 
-/// The documented beta.17 outcomes plus an explicit unknown state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SkillOutcomeVm {
-    Refreshed,
-    UpToDate,
-    Pruned,
-    Skipped,
-    Conflict,
-    WouldUpdate,
-    WouldSkip,
-    WouldPrune,
-    /// A word this build does not know yet; shown verbatim.
-    Unknown(String),
-}
-
-impl SkillOutcomeVm {
-    /// The CLI's own word, used as the row label.
-    pub fn label(&self) -> &str {
-        match self {
-            Self::Refreshed => "refreshed",
-            Self::UpToDate => "up-to-date",
-            Self::Pruned => "pruned",
-            Self::Skipped => "skipped",
-            Self::Conflict => "conflict",
-            Self::WouldUpdate => "would-update",
-            Self::WouldSkip => "would-skip",
-            Self::WouldPrune => "would-prune",
-            Self::Unknown(value) => value,
-        }
-    }
-
-    pub fn tone(&self) -> Tone {
-        match self {
-            Self::Refreshed | Self::UpToDate => Tone::Success,
-            Self::Pruned | Self::WouldPrune => Tone::Info,
-            Self::Skipped | Self::WouldSkip => Tone::Warning,
-            Self::Conflict => Tone::Danger,
-            Self::WouldUpdate => Tone::Accent,
-            Self::Unknown(_) => Tone::Neutral,
-        }
-    }
-
-    pub fn is_conflict(&self) -> bool {
-        matches!(self, Self::Conflict)
-    }
+/// The copyable export block for GitHub-backed installed skills.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SkillExportVm {
+    pub command: String,
+    pub included: usize,
+    pub skipped: Vec<String>,
+    pub warnings: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------

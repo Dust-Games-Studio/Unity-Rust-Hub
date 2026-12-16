@@ -14,14 +14,14 @@ use unity_hub_model::{
     NewProjectStep, NewProjectVm, NotificationActionState, NotificationVm, OverviewVm, Page,
     PageVm, ProcessMetricsVm, ProcessRowVm, ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm,
     PruneCandidateVm, PruneEditorsVm, PruneReportVm, ReleaseRowVm, RemoveProjectVm, RollbackCliVm,
-    RunningEditorVm, SectionKind, SettingsVm, ShellVm, SkillClientVm, SkillForceVm,
-    SkillInstallOptionsVm, SkillInstallVm, SkillOutcomeRowVm, SkillOutcomeVm, SkillRunVm, SkillsVm,
-    TemplateAuthoringMode, TemplateAuthoringVm, TemplateDetailVm, TemplateFormVm,
-    TemplateKindFilter, TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone,
-    ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm,
-    ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm,
-    ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError, UpdateVm, UpgradeCloudChoice,
-    UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
+    RunningEditorVm, SectionKind, SettingsVm, ShellVm, SkillExportVm, SkillInstallFormVm,
+    SkillRowVm, SkillScopeVm, SkillsVm, TemplateAuthoringMode, TemplateAuthoringVm,
+    TemplateDetailVm, TemplateFormVm, TemplateKindFilter, TemplateRowVm, TemplatesVm,
+    TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm,
+    ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm,
+    ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError,
+    UpdateVm, UpgradeCloudChoice, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm,
+    ViewModel,
 };
 
 pub struct Fixture {
@@ -252,12 +252,12 @@ pub fn all() -> Vec<Fixture> {
             view_model: skills_installed(),
         },
         Fixture {
-            name: "Skills · dry run",
-            view_model: skills_dry_run(),
+            name: "Skills · project scope unavailable",
+            view_model: skills_project_unavailable(),
         },
         Fixture {
-            name: "Skills · conflict",
-            view_model: skills_conflict(),
+            name: "Skills · job running",
+            view_model: skills_job_running(),
         },
         Fixture {
             name: "Skills · loading",
@@ -2025,75 +2025,110 @@ fn diagnose_fixture(topic: DiagnoseTopic) -> DiagnoseReportVm {
     }
 }
 
-fn skill_client(client: &str, label: &str, path: &str, installed: bool) -> SkillClientVm {
-    SkillClientVm {
-        client: client.to_string(),
-        label: label.to_string(),
-        path: path.to_string(),
-        installed,
-    }
-}
-
-fn skill_install(path: &str, client: &str, skill: &str, status: &str) -> SkillInstallVm {
-    SkillInstallVm {
-        path: path.to_string(),
-        client: client.to_string(),
-        skill: skill.to_string(),
-        status: status.to_string(),
-    }
-}
-
-fn skill_outcome(
+#[allow(clippy::too_many_arguments)]
+fn skill_row_fixture(
+    name: &str,
+    scope: &str,
+    version: &str,
+    pinned: bool,
     path: &str,
-    client: &str,
-    skill: &str,
-    outcome: SkillOutcomeVm,
-    reason: Option<&str>,
-) -> SkillOutcomeRowVm {
-    SkillOutcomeRowVm {
+    source_url: &str,
+    repository: Option<&str>,
+    agents: &[&str],
+    warning: Option<&str>,
+) -> SkillRowVm {
+    SkillRowVm {
+        name: name.to_string(),
+        scope: scope.to_string(),
+        version: version.to_string(),
+        pinned,
         path: path.to_string(),
-        client: client.to_string(),
-        skill: skill.to_string(),
-        outcome,
-        skip_reason: reason.map(str::to_string),
+        source_url: source_url.to_string(),
+        repository: repository.map(str::to_string),
+        github_backed: repository.is_some(),
+        agent_hosts: agents.iter().map(|agent| (*agent).to_string()).collect(),
+        warning: warning.map(str::to_string),
     }
 }
 
-fn skills_options() -> SkillInstallOptionsVm {
-    SkillInstallOptionsVm {
-        local: false,
-        overwrite: false,
-        dry_run: false,
-        skill_input: String::new(),
-        skill_input_error: None,
-        all_command:
-            "unity skill install --all --format ndjson --no-pager --no-banner --non-interactive"
-                .to_string(),
+fn skills_install_form() -> SkillInstallFormVm {
+    SkillInstallFormVm {
+        repository: "cli/cli".to_string(),
+        repository_error: None,
+        skill: "gh".to_string(),
+        skill_error: None,
+        version: String::new(),
+        version_error: None,
+        agent: "opencode".to_string(),
+        agent_error: None,
+        scope: SkillScopeVm::Project,
+        project_scope_available: true,
+        project_scope_path: Some("/home/ada/Games/Orbital".to_string()),
+        project_scope_note: None,
+        all: false,
+        force: false,
+        command: "gh skill install cli/cli gh --scope project --agent opencode".to_string(),
+        can_install: true,
     }
 }
 
-fn skills_vm(
-    clients: LoadState<Vec<SkillClientVm>>,
-    installs: LoadState<Vec<SkillInstallVm>>,
-    result: Option<SkillRunVm>,
-) -> SkillsVm {
+fn skills_catalog() -> Vec<SkillRowVm> {
+    vec![
+        skill_row_fixture(
+            "gh",
+            "user",
+            "v2.106.1",
+            false,
+            "/home/ada/.agents/skills/gh",
+            "https://github.com/cli/cli",
+            Some("cli/cli"),
+            &["codex", "opencode"],
+            None,
+        ),
+        skill_row_fixture(
+            "find-skills",
+            "user",
+            "v1.10.1",
+            false,
+            "/home/ada/.agents/skills/find-skills",
+            "https://github.com/vercel-labs/skills",
+            Some("vercel-labs/skills"),
+            &["codex", "warp"],
+            None,
+        ),
+        skill_row_fixture(
+            "local-board",
+            "user",
+            "",
+            false,
+            "/home/ada/.config/opencode/skills/local-board",
+            "",
+            None,
+            &["opencode"],
+            Some(
+                "Not installed from a GitHub repository: `gh skill update` cannot update it and the export leaves it out.",
+            ),
+        ),
+    ]
+}
+
+fn skills_export() -> SkillExportVm {
+    SkillExportVm {
+        command: "gh skill install vercel-labs/skills find-skills@v1.10.1 --scope user --agent codex\ngh skill install cli/cli gh@v2.106.1 --scope user --agent codex".to_string(),
+        included: 2,
+        skipped: vec!["local-board".to_string()],
+        warnings: Vec::new(),
+    }
+}
+
+fn skills_vm(skills: LoadState<Vec<SkillRowVm>>, export: SkillExportVm) -> SkillsVm {
     SkillsVm {
-        clients,
-        installs,
-        install: skills_options(),
-        result,
-        refresh_label: "Preview refresh (dry run)".to_string(),
-        refresh_previewed: false,
-        refresh_hint:
-            "The first refresh is a dry run: it changes nothing and labels every row would-*."
-                .to_string(),
-        refresh_command:
-            "unity skill refresh --yes --dry-run --format ndjson --no-pager --no-banner --non-interactive"
-                .to_string(),
-        project_context: Some("/home/ada/Games/Orbital".to_string()),
-        local_available: true,
-        local_disabled_reason: None,
+        skills,
+        install: skills_install_form(),
+        update_command: "gh skill update --all".to_string(),
+        update_dry_run_command: "gh skill update --all --dry-run".to_string(),
         job_running: false,
+        export,
     }
 }
 
@@ -2101,37 +2136,8 @@ fn skills() -> ViewModel {
     base(
         Page::Skills,
         PageVm::Skills(skills_vm(
-            LoadState::Ready(vec![
-                skill_client(
-                    "claude-code",
-                    "Claude Code",
-                    "/home/ada/.claude/skills",
-                    true,
-                ),
-                skill_client("cursor", "Cursor", "/home/ada/.cursor/skills", true),
-                skill_client("codex", "Codex", "/home/ada/.codex/skills", false),
-                skill_client(
-                    "claude-desktop",
-                    "Claude Desktop",
-                    "/home/ada/Library/Application Support/Claude/skills",
-                    false,
-                ),
-            ]),
-            LoadState::Ready(vec![
-                skill_install(
-                    "/home/ada/.claude/skills/unity-cli/SKILL.md",
-                    "claude-code",
-                    "unity-cli",
-                    "installed",
-                ),
-                skill_install(
-                    "/home/ada/.cursor/skills/unity-new-project/SKILL.md",
-                    "cursor",
-                    "new-unity-project",
-                    "installed",
-                ),
-            ]),
-            None,
+            LoadState::Ready(skills_catalog()),
+            skills_export(),
         )),
     )
 }
@@ -2139,23 +2145,8 @@ fn skills() -> ViewModel {
 fn skills_empty() -> ViewModel {
     let mut vm = skills();
     if let PageVm::Skills(skills) = &mut vm.page {
-        skills.clients = LoadState::Ready(vec![
-            skill_client(
-                "claude-code",
-                "Claude Code",
-                "/home/ada/.claude/skills",
-                false,
-            ),
-            skill_client("cursor", "Cursor", "/home/ada/.cursor/skills", false),
-            skill_client("", "Unknown client", "", false),
-        ]);
-        skills.installs = LoadState::Ready(Vec::new());
-        skills.project_context = None;
-        skills.local_available = false;
-        skills.local_disabled_reason = Some(
-            "`--local` writes into the current project. The Hub was not launched from a Unity project, so it has no project context to write into."
-                .to_string(),
-        );
+        skills.skills = LoadState::Ready(Vec::new());
+        skills.export = SkillExportVm::default();
     }
     vm
 }
@@ -2163,119 +2154,61 @@ fn skills_empty() -> ViewModel {
 fn skills_installed() -> ViewModel {
     let mut vm = skills();
     if let PageVm::Skills(skills) = &mut vm.page {
-        if let LoadState::Ready(clients) = &mut skills.clients {
-            for client in clients {
-                client.installed = true;
-            }
-        }
-        skills.result = Some(SkillRunVm {
-            dry_run: false,
-            rows: vec![
-                skill_outcome(
-                    "/home/ada/.claude/skills/unity-cli/SKILL.md",
-                    "claude-code",
-                    "unity-cli",
-                    SkillOutcomeVm::Refreshed,
-                    None,
-                ),
-                skill_outcome(
-                    "/home/ada/.cursor/skills/unity-new-project/SKILL.md",
-                    "cursor",
-                    "new-unity-project",
-                    SkillOutcomeVm::UpToDate,
-                    None,
-                ),
-                skill_outcome(
-                    "/home/ada/.codex/skills/unity-cli/SKILL.md",
-                    "codex",
-                    "unity-cli",
-                    SkillOutcomeVm::Pruned,
-                    Some("The skill no longer exists upstream."),
-                ),
-                skill_outcome(
-                    "/home/ada/.windsurf/skills/unity-cli/SKILL.md",
-                    "windsurf",
-                    "unity-cli",
-                    SkillOutcomeVm::Skipped,
-                    Some("The copy is older and --yes was not passed."),
-                ),
-            ],
-            force: None,
-        });
-        skills.refresh_label = "Refresh now".to_string();
-        skills.refresh_previewed = true;
-        skills.refresh_hint =
-            "The next refresh applies for real and reports one row per tracked install."
-                .to_string();
-        skills.refresh_command =
-            "unity skill refresh --yes --format ndjson --no-pager --no-banner --non-interactive"
-                .to_string();
+        skills.skills = LoadState::Ready(vec![
+            skill_row_fixture(
+                "gh",
+                "user",
+                "v2.106.1",
+                false,
+                "/home/ada/.agents/skills/gh",
+                "https://github.com/cli/cli",
+                Some("cli/cli"),
+                &["codex", "opencode"],
+                None,
+            ),
+            skill_row_fixture(
+                "find-skills",
+                "user",
+                "v1.10.1",
+                false,
+                "/home/ada/.agents/skills/find-skills",
+                "https://github.com/vercel-labs/skills",
+                Some("vercel-labs/skills"),
+                &["codex", "warp"],
+                None,
+            ),
+        ]);
+        skills.export = SkillExportVm {
+            command: "gh skill install vercel-labs/skills find-skills@v1.10.1 --scope user --agent codex\ngh skill install cli/cli gh@v2.106.1 --scope user --agent codex".to_string(),
+            included: 2,
+            skipped: Vec::new(),
+            warnings: Vec::new(),
+        };
     }
     vm
 }
 
-fn skills_dry_run() -> ViewModel {
+fn skills_project_unavailable() -> ViewModel {
     let mut vm = skills();
     if let PageVm::Skills(skills) = &mut vm.page {
-        skills.result = Some(SkillRunVm {
-            dry_run: true,
-            rows: vec![
-                skill_outcome(
-                    "/home/ada/.claude/skills/unity-cli/SKILL.md",
-                    "claude-code",
-                    "unity-cli",
-                    SkillOutcomeVm::WouldUpdate,
-                    None,
-                ),
-                skill_outcome(
-                    "/home/ada/.cursor/skills/unity-new-project/SKILL.md",
-                    "cursor",
-                    "new-unity-project",
-                    SkillOutcomeVm::WouldSkip,
-                    Some("The copy is older and --yes was not passed."),
-                ),
-                skill_outcome(
-                    "/home/ada/.codex/skills/unity-cli/SKILL.md",
-                    "codex",
-                    "unity-cli",
-                    SkillOutcomeVm::WouldPrune,
-                    Some("The skill is no longer installed for this client."),
-                ),
-            ],
-            force: None,
-        });
+        skills.install.scope = SkillScopeVm::User;
+        skills.install.project_scope_available = false;
+        skills.install.project_scope_path = None;
+        skills.install.project_scope_note = Some(
+            "Project scope needs a Git repository context. Launch the Hub from a Git repository or use User scope."
+                .to_string(),
+        );
+        skills.install.command =
+            "gh skill install cli/cli gh --scope user --agent opencode".to_string();
     }
     vm
 }
 
-fn skills_conflict() -> ViewModel {
+fn skills_job_running() -> ViewModel {
     let mut vm = skills();
     if let PageVm::Skills(skills) = &mut vm.page {
-        skills.result = Some(SkillRunVm {
-            dry_run: false,
-            rows: vec![
-                skill_outcome(
-                    "/home/ada/.claude/skills/unity-cli/SKILL.md",
-                    "claude-code",
-                    "unity-cli",
-                    SkillOutcomeVm::Refreshed,
-                    None,
-                ),
-                skill_outcome(
-                    "/home/ada/.vscode/skills/unity-cli/SKILL.md",
-                    "vscode",
-                    "unity-cli",
-                    SkillOutcomeVm::Conflict,
-                    Some("The CLI did not write this copy."),
-                ),
-            ],
-            force: Some(SkillForceVm {
-                explanation: "The Unity CLI did not write the `vscode` copy, so it left it alone rather than overwrite it. `--force` takes ownership of that copy and replaces it with the CLI's own. Only run it if you know who wrote it."
-                    .to_string(),
-                command: "unity skill install vscode --force --format ndjson --no-pager --no-banner --non-interactive".to_string(),
-                scope: "`vscode`".to_string(),
-            }),
-        });
+        skills.job_running = true;
+        skills.install.can_install = false;
     }
     vm
 }
@@ -2283,10 +2216,8 @@ fn skills_conflict() -> ViewModel {
 fn skills_loading() -> ViewModel {
     let mut vm = skills();
     if let PageVm::Skills(skills) = &mut vm.page {
-        skills.clients = LoadState::Loading { previous: None };
-        skills.installs = LoadState::Loading {
-            previous: Some(Vec::new()),
-        };
+        skills.skills = LoadState::Loading { previous: None };
+        skills.export = SkillExportVm::default();
     }
     vm
 }
@@ -2294,35 +2225,21 @@ fn skills_loading() -> ViewModel {
 fn skills_error() -> ViewModel {
     let mut vm = skills();
     if let PageVm::Skills(skills) = &mut vm.page {
-        skills.clients = LoadState::Failed {
+        skills.skills = LoadState::Failed {
             error: UiError {
                 code: "UNEXPECTED_OUTPUT".to_string(),
-                message: "Could not parse the supported clients list.".to_string(),
-                detail: Some("`unity skill install --list` returned an unknown shape.".to_string()),
+                message: "The GitHub CLI skill list returned JSON the app could not read."
+                    .to_string(),
+                detail: Some("`gh skill list --json` returned an unknown shape.".to_string()),
                 action: Some(ErrorActionVm {
                     label: "Retry".to_string(),
                     command: None,
-                    kind: ErrorActionKind::Retry("read:skill-clients".to_string()),
+                    kind: ErrorActionKind::Retry("read:skill-list".to_string()),
                 }),
             },
             previous: None,
         };
-        skills.installs = LoadState::Failed {
-            error: UiError {
-                code: "NETWORK_UNREACHABLE".to_string(),
-                message: "A Unity service could not be reached.".to_string(),
-                detail: Some(
-                    "Retry when the connection is back; the tracked installs read is independent of the client list."
-                        .to_string(),
-                ),
-                action: Some(ErrorActionVm {
-                    label: "Retry".to_string(),
-                    command: None,
-                    kind: ErrorActionKind::Retry("read:skill-installs".to_string()),
-                }),
-            },
-            previous: None,
-        };
+        skills.export = SkillExportVm::default();
     }
     vm
 }

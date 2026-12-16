@@ -14,22 +14,23 @@ use unity_core::docs::{DocsLookup, DocsPage, DocsScope, DOCS_NOT_FOUND};
 use unity_core::errors::{redact_proxy, remediation_for, RemediationKind};
 use unity_core::models::{
     AuthStatus, CliStatus, CliUpdateInfo, CreateProjectOptions, CreateProjectResult, DoctorCheck,
-    Editor, EnvironmentInfo, EnvironmentProxy, InstallPreview, LicenseStatus, Module, Project,
-    PruneCandidate, PruneReport, Release, RunningEditor, RunningEditors, SkillClientInfo,
-    SkillRefreshRow, TemplateBrief, TemplateCreateOptions, TemplateFilter, TemplateInfo,
-    TemplatePackOptions, TrackedSkillInstall, VerifyComponent,
+    Editor, EnvironmentInfo, EnvironmentProxy, GhSkill, InstallPreview, LicenseStatus, Module,
+    Project, PruneCandidate, PruneReport, Release, RunningEditor, RunningEditors, TemplateBrief,
+    TemplateCreateOptions, TemplateFilter, TemplateInfo, TemplatePackOptions, VerifyComponent,
 };
 use unity_core::runner::{upgrade_needs_cloud_choice, UpgradeCloud};
 use unity_core::surface::{cli_code, error_code};
+use unity_core::toolchain::gh_skill::{self, GhSkillInstallOptions, GhSkillScope};
 use unity_core::versions::{
-    validate_archive_path, validate_cloud_project, validate_output_dir, validate_package_id,
-    validate_project_name, validate_project_path, validate_template_version,
+    validate_archive_path, validate_cloud_project, validate_gh_skill_agent,
+    validate_gh_skill_token, validate_gh_skill_version, validate_github_repository,
+    validate_output_dir, validate_package_id, validate_project_name, validate_project_path,
+    validate_template_version,
 };
 use unity_core::{
     AuthState, CommandSpec, DiagnoseTopic as CliDiagnose, DoctorRead, EditorVerifyRead,
-    InstallOptions, ModuleInstallOptions, SkillInstallOptions, SkillRefreshOptions, ToolAuth,
-    ToolIdentity, ToolKind, ToolReleaseSet, ToolUpdate, ToolUpdatePlan, Toolchain, UnityCli,
-    UnityError,
+    InstallOptions, ModuleInstallOptions, ToolAuth, ToolCli, ToolIdentity, ToolKind,
+    ToolReleaseSet, ToolUpdate, ToolUpdatePlan, Toolchain, UnityCli, UnityError,
 };
 use unity_hub_model::{
     AccountCardVm, ArchitectureOptionVm, AuthVm, BadgeVm, BreakingChangeVm, ChangelogDataVm,
@@ -43,8 +44,7 @@ use unity_hub_model::{
     NewProjectVm, OverviewVm, Page, PageVm, ProcessMetricsVm, ProcessRowVm, ProcessesVm,
     ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm, PruneEditorsVm, PruneReportVm,
     ReleaseRowVm, RemoveProjectVm, ResumeInstallVm, RollbackCliVm, RunningEditorVm, SectionKind,
-    SettingsVm, ShellVm, SkillClientVm, SkillForceVm, SkillInstallOptionsVm, SkillInstallVm,
-    SkillOutcomeRowVm, SkillOutcomeVm, SkillRunVm, SkillsVm, TemplateAuthoringMode,
+    SettingsVm, ShellVm, SkillInstallFormVm, SkillScopeVm, SkillsVm, TemplateAuthoringMode,
     TemplateAuthoringVm, TemplateDetailVm, TemplateField, TemplateFormVm, TemplateKindFilter,
     TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm,
     ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm,
@@ -57,9 +57,10 @@ use crate::jobs::{DownloadStatus, JobManager, JobStarted, JobState, StreamKind};
 use crate::metrics::{ProcessMetrics, Sampler};
 use crate::notifications::{remediation_args, ActionState, NotificationLevel, NotificationStore};
 use crate::settings::{self, AppSettings, TextSize};
+use crate::skills;
 use crate::util::{
-    error_text, format_bytes, format_duration, format_epoch_millis, format_iso, open_external_url,
-    open_folder, project_context, run_blocking, short_path,
+    error_text, format_bytes, format_duration, format_epoch_millis, format_iso,
+    git_repo_root_context, open_external_url, open_folder, run_blocking, short_path,
 };
 
 #[derive(Debug, Clone)]
@@ -323,8 +324,7 @@ pub enum ReadKind {
     EditorVerify,
     CliChangelog,
     CliDryRun,
-    SkillClients,
-    SkillInstalls,
+    SkillList,
     ToolIdentity(ToolId),
     ToolNetwork(ToolId),
     /// The review dialog's notes read. One static id serves every tool: only
@@ -357,8 +357,7 @@ impl ReadKind {
             Self::EditorVerify => "read:editor-verify",
             Self::CliChangelog => "read:cli-changelog",
             Self::CliDryRun => "read:cli-dry-run",
-            Self::SkillClients => "read:skill-clients",
-            Self::SkillInstalls => "read:skill-installs",
+            Self::SkillList => "read:skill-list",
             Self::ToolIdentity(tool) => match tool {
                 ToolId::Unity => "read:tool-identity-unity",
                 ToolId::YouTrack => "read:tool-identity-youtrack",
@@ -662,54 +661,6 @@ pub struct ResumeOffer {
     pub reason: String,
 }
 
-/// What one skill install/refresh job was asked to do.
-///
-/// Kept after the job so a `conflict` row can offer `--force` without the user
-/// having to reconstruct the form. The scope is the exact request, not a row
-/// index: a refresh between the click and the force action cannot retarget it.
-#[derive(Debug, Clone)]
-pub struct SkillRun {
-    pub scope: SkillScope,
-    pub dry_run: bool,
-    pub force: bool,
-    /// The project context `--local` was checked against at start time.
-    pub project_context: Option<String>,
-}
-
-impl SkillRun {
-    fn scope_local(&self) -> bool {
-        self.scope.local()
-    }
-}
-
-#[derive(Debug, Clone)]
-pub enum SkillScope {
-    Install {
-        client: Option<String>,
-        all: bool,
-        local: bool,
-        skill: Option<String>,
-        yes: bool,
-    },
-    Refresh {
-        yes: bool,
-    },
-}
-
-impl SkillScope {
-    /// True when the run carried `--local`.
-    fn local(&self) -> bool {
-        matches!(self, Self::Install { local: true, .. })
-    }
-}
-
-/// One finished run's terminal rows, before they become the view model.
-#[derive(Debug, Clone)]
-pub struct SkillResult {
-    pub rows: Vec<SkillRefreshRow>,
-    pub dry_run: bool,
-}
-
 /// Session cache key for a docs lookup: topic, loaded changelog version, and
 /// the resolved scope. The package name is part of `DocsScope::Package`, so
 /// two package lookups never share an answer.
@@ -903,28 +854,18 @@ pub struct App {
     pub diagnose_proxy: Loadable<String>,
     pub diagnose_accelerator: Loadable<String>,
     pub diagnose_update: Loadable<String>,
-    /// Supported AI clients from `unity skill install --list`.
-    pub skill_clients: Loadable<Vec<SkillClientInfo>>,
-    /// Tracked skill installs from `unity skills`.
-    pub skill_installs: Loadable<Vec<TrackedSkillInstall>>,
-    /// `--local`: write into the current project.
-    pub skill_install_local: bool,
-    /// `--yes`: replace an outdated copy instead of letting the CLI skip it.
-    pub skill_install_overwrite: bool,
-    /// `--dry-run` for an install.
-    pub skill_install_dry_run: bool,
-    /// The optional `--skill <name>` filter.
-    pub skill_install_skill: String,
-    /// False until a dry-run refresh has landed. While false, the first
-    /// refresh click is a dry run; after a preview, clicks apply.
-    pub skill_refresh_previewed: bool,
-    /// The last run's terminal rows, kept verbatim.
-    pub skill_result: Option<SkillResult>,
-    /// The exact request the last skill job started with, for `--force`.
-    pub skill_last_run: Option<SkillRun>,
-    /// The Unity project `--local` may write into, when the app was launched
-    /// from one. `None` disables the option with an explanation.
-    pub project_context: Option<String>,
+    /// Installed agent skills from `gh skill list`.
+    pub skill_rows: Loadable<Vec<GhSkill>>,
+    /// The install-from-GitHub form fields.
+    pub skill_repo_input: String,
+    pub skill_name_input: String,
+    pub skill_version_input: String,
+    pub skill_agent_input: String,
+    pub skill_scope: SkillScopeVm,
+    pub skill_all: bool,
+    pub skill_force: bool,
+    /// The Git repository root that project-scope `gh skill` commands run in.
+    pub skill_project_root: Option<PathBuf>,
     pub modules: Loadable<Vec<Module>>,
     pub dialog_modules: Loadable<Vec<Module>>,
     pub modal: Modal,
@@ -1087,15 +1028,16 @@ pub enum Message {
     UpgradeCloudProjectChanged(String),
     UpgradeConfirmed(bool),
     StartUpgrade,
-    InstallSkill(String),
-    InstallAllSkills,
-    SkillLocalToggled(bool),
-    SkillOverwriteToggled(bool),
-    SkillDryRunToggled(bool),
+    SkillRepositoryChanged(String),
     SkillNameChanged(String),
-    StartSkillRefresh,
-    PreviewSkillRefresh,
-    ForceSkillLastRun,
+    SkillVersionChanged(String),
+    SkillAgentChanged(String),
+    SkillScopeChanged(SkillScopeVm),
+    SkillAllToggled(bool),
+    SkillForceToggled(bool),
+    InstallSkillFromRepo,
+    PreviewSkillUpdate,
+    UpdateSkills,
     ChangelogTargetChanged(String),
     LoadChangelog,
     ToggleRawChangelog,
@@ -1185,8 +1127,7 @@ pub enum Message {
     DiagnoseProxyLoaded(Result<String, UnityError>),
     DiagnoseAcceleratorLoaded(Result<String, UnityError>),
     DiagnoseUpdateLoaded(Result<String, UnityError>),
-    SkillClientsLoaded(Result<Vec<SkillClientInfo>, UnityError>),
-    SkillInstallsLoaded(Result<Vec<TrackedSkillInstall>, UnityError>),
+    SkillListLoaded(Result<Vec<GhSkill>, UnityError>),
     PruneLoaded(Result<PruneReport, UnityError>),
     VerifyLoaded(Result<EditorVerifyRead, UnityError>),
     ToolIdentityLoaded(ToolId, Result<ToolIdentity, UnityError>),
@@ -1298,15 +1239,16 @@ impl From<UiAction> for Message {
             UiAction::UpgradeCloudProjectChanged(value) => Self::UpgradeCloudProjectChanged(value),
             UiAction::UpgradeConfirmed(value) => Self::UpgradeConfirmed(value),
             UiAction::StartUpgrade => Self::StartUpgrade,
-            UiAction::InstallSkill(client) => Self::InstallSkill(client),
-            UiAction::InstallAllSkills => Self::InstallAllSkills,
-            UiAction::SkillLocalToggled(value) => Self::SkillLocalToggled(value),
-            UiAction::SkillOverwriteToggled(value) => Self::SkillOverwriteToggled(value),
-            UiAction::SkillDryRunToggled(value) => Self::SkillDryRunToggled(value),
+            UiAction::SkillRepositoryChanged(value) => Self::SkillRepositoryChanged(value),
             UiAction::SkillNameChanged(value) => Self::SkillNameChanged(value),
-            UiAction::StartSkillRefresh => Self::StartSkillRefresh,
-            UiAction::PreviewSkillRefresh => Self::PreviewSkillRefresh,
-            UiAction::ForceSkillLastRun => Self::ForceSkillLastRun,
+            UiAction::SkillVersionChanged(value) => Self::SkillVersionChanged(value),
+            UiAction::SkillAgentChanged(value) => Self::SkillAgentChanged(value),
+            UiAction::SkillScopeChanged(scope) => Self::SkillScopeChanged(scope),
+            UiAction::SkillAllToggled(value) => Self::SkillAllToggled(value),
+            UiAction::SkillForceToggled(value) => Self::SkillForceToggled(value),
+            UiAction::InstallSkillFromRepo => Self::InstallSkillFromRepo,
+            UiAction::PreviewSkillUpdate => Self::PreviewSkillUpdate,
+            UiAction::UpdateSkills => Self::UpdateSkills,
             UiAction::ChangelogTargetChanged(target) => Self::ChangelogTargetChanged(target),
             UiAction::LoadChangelog => Self::LoadChangelog,
             UiAction::ToggleRawChangelog => Self::ToggleRawChangelog,
@@ -1434,16 +1376,19 @@ impl App {
             diagnose_proxy: Loadable::default(),
             diagnose_accelerator: Loadable::default(),
             diagnose_update: Loadable::default(),
-            skill_clients: Loadable::default(),
-            skill_installs: Loadable::default(),
-            skill_install_local: false,
-            skill_install_overwrite: false,
-            skill_install_dry_run: false,
-            skill_install_skill: String::new(),
-            skill_refresh_previewed: false,
-            skill_result: None,
-            skill_last_run: None,
-            project_context: project_context(),
+            skill_rows: Loadable::default(),
+            skill_repo_input: String::new(),
+            skill_name_input: String::new(),
+            skill_version_input: String::new(),
+            skill_agent_input: String::new(),
+            skill_scope: if git_repo_root_context().is_some() {
+                SkillScopeVm::Project
+            } else {
+                SkillScopeVm::User
+            },
+            skill_all: false,
+            skill_force: false,
+            skill_project_root: git_repo_root_context(),
             modules: Loadable::default(),
             dialog_modules: Loadable::default(),
             modal: Modal::None,
@@ -1526,11 +1471,7 @@ impl App {
     }
 
     fn expire_toast(&mut self, id: u64) {
-        if self
-            .notice
-            .as_ref()
-            .is_some_and(|notice| notice.id == id)
-        {
+        if self.notice.as_ref().is_some_and(|notice| notice.id == id) {
             self.notice = None;
         }
         self.notifications.toast_expired(id);
@@ -2117,65 +2058,57 @@ impl App {
                 self.note_diagnose_result(ReadKind::DiagnoseUpdate, result);
                 Task::none()
             }
-            Message::SkillClientsLoaded(result) => {
+            Message::SkillListLoaded(result) => {
                 match result {
-                    Ok(clients) => {
-                        self.skill_clients.succeeded(clients);
-                        self.clear_retry(ReadKind::SkillClients);
+                    Ok(rows) => {
+                        self.skill_rows.succeeded(rows);
+                        self.clear_retry(ReadKind::SkillList);
                     }
                     Err(error) => {
-                        self.skill_clients.failed(error);
-                        self.note_read_failed(ReadKind::SkillClients);
+                        self.skill_rows.failed(error);
+                        self.note_read_failed(ReadKind::SkillList);
                     }
                 }
                 Task::none()
             }
-            Message::SkillInstallsLoaded(result) => {
-                match result {
-                    Ok(installs) => {
-                        self.skill_installs.succeeded(installs);
-                        self.clear_retry(ReadKind::SkillInstalls);
-                    }
-                    Err(error) => {
-                        self.skill_installs.failed(error);
-                        self.note_read_failed(ReadKind::SkillInstalls);
-                    }
-                }
-                Task::none()
-            }
-            Message::InstallSkill(client) => self.start_skill_install(Some(client), false),
-            Message::InstallAllSkills => self.start_skill_install(None, true),
-            Message::SkillLocalToggled(value) => {
-                if value && self.project_context.is_none() {
-                    // The UI hides the control, but the controller is the trust
-                    // boundary: a stray action must not enable `--local`.
-                    self.skill_install_local = false;
-                    self.set_notice(Notice::error(
-                        "`--local` needs a Unity project context. Launch the Hub from a project folder, then try again.",
-                    ));
-                } else {
-                    self.skill_install_local = value;
-                }
-                Task::none()
-            }
-            Message::SkillOverwriteToggled(value) => {
-                self.skill_install_overwrite = value;
-                Task::none()
-            }
-            Message::SkillDryRunToggled(value) => {
-                self.skill_install_dry_run = value;
+            Message::SkillRepositoryChanged(value) => {
+                self.skill_repo_input = value;
                 Task::none()
             }
             Message::SkillNameChanged(value) => {
-                self.skill_install_skill = value;
+                self.skill_name_input = value;
                 Task::none()
             }
-            Message::StartSkillRefresh => {
-                let dry_run = self.next_skill_refresh_dry_run();
-                self.start_skill_refresh(dry_run)
+            Message::SkillVersionChanged(value) => {
+                self.skill_version_input = value;
+                Task::none()
             }
-            Message::PreviewSkillRefresh => self.start_skill_refresh(true),
-            Message::ForceSkillLastRun => self.force_skill_last_run(),
+            Message::SkillAgentChanged(value) => {
+                self.skill_agent_input = value;
+                Task::none()
+            }
+            Message::SkillScopeChanged(scope) => {
+                if scope == SkillScopeVm::Project && self.skill_project_root.is_none() {
+                    self.skill_scope = SkillScopeVm::User;
+                    self.set_notice(Notice::error(
+                        "Project scope needs a Git repository context. Launch the Hub from a Git repository or choose User scope.",
+                    ));
+                } else {
+                    self.skill_scope = scope;
+                }
+                Task::none()
+            }
+            Message::SkillAllToggled(value) => {
+                self.skill_all = value;
+                Task::none()
+            }
+            Message::SkillForceToggled(value) => {
+                self.skill_force = value;
+                Task::none()
+            }
+            Message::InstallSkillFromRepo => self.start_skill_install_from_repo(),
+            Message::PreviewSkillUpdate => self.start_skill_update(true),
+            Message::UpdateSkills => self.start_skill_update(false),
             Message::PruneLoaded(result) => {
                 match result {
                     Ok(report) => {
@@ -4232,13 +4165,10 @@ impl App {
                 self.diagnose_update.begin();
                 load_diagnose(self.cli.clone(), CliDiagnose::Update)
             }
-            RetryRequest::Read(ReadKind::SkillClients) => {
-                self.skill_clients.begin();
-                load_skill_clients(self.cli.clone())
-            }
-            RetryRequest::Read(ReadKind::SkillInstalls) => {
-                self.skill_installs.begin();
-                load_skill_installs(self.cli.clone())
+            RetryRequest::Read(ReadKind::SkillList) => {
+                self.skill_project_root = git_repo_root_context();
+                self.skill_rows.begin();
+                load_skill_list(self.skill_project_root.clone())
             }
             RetryRequest::Read(ReadKind::Prune) => {
                 self.prune.begin();
@@ -4488,10 +4418,6 @@ impl App {
             self.note_editor_install_outcome(&kind, state, error.as_ref(), result.as_ref());
         }
 
-        if kind == "skill-install" || kind == "skill-refresh" {
-            self.note_skill_outcome(&kind, state, result.as_ref());
-        }
-
         if kind == "project-upgrade" {
             match state {
                 JobState::Succeeded => {
@@ -4550,7 +4476,7 @@ impl App {
                 "editor-install" | "module-install" | "editor-default" => {
                     self.load_editors_page(true)
                 }
-                "skill-install" | "skill-refresh" => self.load_skills_page(true),
+                "gh-skill-install" | "gh-skill-update" => self.load_skills_page(true),
                 "editor-prune" | "editor-prune-missing" => {
                     if let Some(error) = &error {
                         self.prune_error = Some(error.clone());
@@ -4830,383 +4756,173 @@ impl App {
         load_doctor(self.cli.clone())
     }
 
-    /// Starts the two Skills reads. They are independent so a failed client
-    /// list never hides the tracked installs (and the reverse).
+    /// Loads the installed skills list through `gh skill list`.
     fn load_skills_page(&mut self, force: bool) -> Task<Message> {
-        let mut tasks = Vec::new();
-
-        if self.skill_clients.should_start(force) {
-            self.skill_clients.begin();
-            tasks.push(load_skill_clients(self.cli.clone()));
+        self.skill_project_root = git_repo_root_context();
+        if self.skill_scope == SkillScopeVm::Project && self.skill_project_root.is_none() {
+            self.skill_scope = SkillScopeVm::User;
         }
-        if self.skill_installs.should_start(force) {
-            self.skill_installs.begin();
-            tasks.push(load_skill_installs(self.cli.clone()));
+        if self.skill_rows.should_start(force) {
+            self.skill_rows.begin();
+            load_skill_list(self.skill_project_root.clone())
+        } else {
+            Task::none()
         }
-
-        Task::batch(tasks)
     }
 
-    /// Runs `unity skill install` as a streamed job.
-    ///
-    /// `--local` is checked again here: the controller never trusts a form flag
-    /// that has no project context, even if the UI emits it.
-    fn start_skill_install(&mut self, client: Option<String>, all: bool) -> Task<Message> {
+    /// Runs `gh skill install` as a streamed job with the validated form.
+    fn start_skill_install_from_repo(&mut self) -> Task<Message> {
         if self.job_running() {
             self.set_notice(Notice::error("Another job is already running."));
             return Task::none();
         }
-        if self.skill_install_local && self.project_context.is_none() {
+        let scope = match self.skill_scope {
+            SkillScopeVm::Project => GhSkillScope::Project,
+            SkillScopeVm::User => GhSkillScope::User,
+        };
+        if scope == GhSkillScope::Project && self.skill_project_root.is_none() {
             self.set_notice(Notice::error(
-                "`--local` needs a Unity project context. Launch the Hub from a project folder, then try again.",
+                "Project scope needs a Git repository context. Launch the Hub from a Git repository or choose User scope.",
             ));
             return Task::none();
         }
-
-        let options = SkillInstallOptions {
-            client: client.clone(),
-            all,
-            local: self.skill_install_local,
-            skill: trimmed_option(&self.skill_install_skill),
-            yes: self.skill_install_overwrite,
-            dry_run: self.skill_install_dry_run,
-            force: false,
-        };
-        let spec = match self.cli.skill_install_spec(&options) {
-            Ok(spec) => spec,
-            Err(error) => {
-                self.set_notice(Notice::error(error_text(&error)));
-                return Task::none();
-            }
-        };
-
-        self.skill_last_run = Some(SkillRun {
-            scope: SkillScope::Install {
-                client,
-                all,
-                local: options.local,
-                skill: options.skill.clone(),
-                yes: options.yes,
-            },
-            dry_run: options.dry_run,
-            force: false,
-            project_context: self.project_context.clone(),
-        });
-        self.skill_result = None;
-        let _ = self.start_job("skill-install", spec);
-        Task::none()
-    }
-
-    /// Runs `unity skill refresh` as a streamed job.
-    ///
-    /// `--yes` is always present: the click is the confirmation and a GUI child
-    /// has no terminal. `--dry-run` is the caller's decision; the page's first
-    /// refresh click always sets it.
-    fn start_skill_refresh(&mut self, dry_run: bool) -> Task<Message> {
-        if self.job_running() {
-            self.set_notice(Notice::error("Another job is already running."));
-            return Task::none();
-        }
-
-        let options = SkillRefreshOptions {
-            yes: true,
-            dry_run,
-            force: false,
-        };
-        let spec = match self.cli.skill_refresh_spec(&options) {
-            Ok(spec) => spec,
-            Err(error) => {
-                self.set_notice(Notice::error(error_text(&error)));
-                return Task::none();
-            }
-        };
-
-        self.skill_last_run = Some(SkillRun {
-            scope: SkillScope::Refresh { yes: true },
-            dry_run,
-            force: false,
-            project_context: self.project_context.clone(),
-        });
-        self.skill_result = None;
-        let _ = self.start_job("skill-refresh", spec);
-        Task::none()
-    }
-
-    /// `--force` is offered only for a run whose current result has a
-    /// `conflict` row. Both the view model and the action handler use this
-    /// predicate, so a stale or replayed action cannot start an unexplained
-    /// overwrite of a copy the CLI did not write.
-    fn skill_force_available(&self) -> bool {
-        self.skill_result
-            .as_ref()
-            .is_some_and(|result| result.rows.iter().any(|row| row.outcome().is_conflict()))
-    }
-
-    /// Repeats the last skill run with `--force`. Only reachable from the
-    /// `conflict` offer, which carries the explanation first; the handler also
-    /// refuses when the current result no longer has a conflict row.
-    fn force_skill_last_run(&mut self) -> Task<Message> {
-        let Some(run) = self.skill_last_run.clone() else {
-            self.set_notice(Notice::info(
-                "Run an install or refresh first; there is nothing to force.",
-            ));
-            return Task::none();
-        };
-        if !self.skill_force_available() {
-            self.set_notice(Notice::error(
-                "`--force` is only offered when the latest skill run reported a `conflict` row. Run an install or refresh again and review the rows first.",
-            ));
-            return Task::none();
-        }
-        if self.job_running() {
-            self.set_notice(Notice::error("Another job is already running."));
-            return Task::none();
-        }
-        if run.scope_local() && run.project_context.is_none() {
-            self.set_notice(Notice::error(
-                "`--local` needs a Unity project context. Launch the Hub from a project folder, then try again.",
-            ));
-            return Task::none();
-        }
-
-        let (kind, spec, scope) = match &run.scope {
-            SkillScope::Install {
-                client,
-                all,
-                local,
-                skill,
-                yes,
-            } => {
-                let options = SkillInstallOptions {
-                    client: client.clone(),
-                    all: *all,
-                    local: *local,
-                    skill: skill.clone(),
-                    yes: *yes,
-                    dry_run: false,
-                    force: true,
-                };
-                (
-                    "skill-install",
-                    self.cli.skill_install_spec(&options),
-                    run.scope.clone(),
-                )
-            }
-            SkillScope::Refresh { yes } => (
-                "skill-refresh",
-                self.cli.skill_refresh_spec(&SkillRefreshOptions {
-                    yes: *yes,
-                    dry_run: false,
-                    force: true,
-                }),
-                run.scope.clone(),
-            ),
-        };
-        let spec = match spec {
-            Ok(spec) => spec,
-            Err(error) => {
-                self.set_notice(Notice::error(error_text(&error)));
-                return Task::none();
-            }
-        };
-
-        self.skill_last_run = Some(SkillRun {
+        let options = GhSkillInstallOptions {
+            repository: self.skill_repo_input.trim().to_string(),
+            skill: trimmed_option(&self.skill_name_input),
+            version: trimmed_option(&self.skill_version_input),
+            agent: trimmed_option(&self.skill_agent_input),
             scope,
-            dry_run: false,
-            force: true,
-            project_context: run.project_context,
-        });
-        self.skill_result = None;
-        let _ = self.start_job(kind, spec);
+            all: self.skill_all,
+            force: self.skill_force,
+        };
+        let cli = ToolCli { name: "gh" };
+        match gh_skill::install_spec(&cli, &options, self.skill_project_root.as_deref()) {
+            Ok(spec) => {
+                let _ = self.start_job("gh-skill-install", spec);
+            }
+            Err(error) => self.set_notice(Notice::error(error_text(&error))),
+        }
         Task::none()
     }
 
-    /// Stores a finished skill job's terminal rows.
-    ///
-    /// The starters clear the previous rows before they run, so a failed job
-    /// leaves no outcome card to mistake for the current run; the job card owns
-    /// the error. A successful job stores exactly the rows the CLI returned.
-    fn note_skill_outcome(&mut self, kind: &str, state: JobState, result: Option<&Value>) {
-        if state != JobState::Succeeded {
-            return;
+    /// Runs `gh skill update --all` (or its `--dry-run` preview).
+    fn start_skill_update(&mut self, dry_run: bool) -> Task<Message> {
+        if self.job_running() {
+            self.set_notice(Notice::error("Another job is already running."));
+            return Task::none();
         }
-        let dry_run = self
-            .skill_last_run
-            .as_ref()
-            .map(|run| run.dry_run)
-            .unwrap_or(false);
-        let rows = result
-            .map(|value| skill_rows_from_result(value, self.skill_last_run.as_ref()))
-            .unwrap_or_default();
-        self.skill_result = Some(SkillResult { rows, dry_run });
-        if kind == "skill-refresh" && dry_run {
-            // The preview landed: the next refresh click applies for real.
-            self.skill_refresh_previewed = true;
+        let cli = ToolCli { name: "gh" };
+        match gh_skill::update_spec(
+            &cli,
+            dry_run,
+            self.skill_force,
+            self.skill_project_root.as_deref(),
+        ) {
+            Ok(spec) => {
+                let _ = self.start_job("gh-skill-update", spec);
+            }
+            Err(error) => self.set_notice(Notice::error(error_text(&error))),
         }
+        Task::none()
     }
 
     fn skills_vm(&self) -> SkillsVm {
         let job_running = self.job_running();
-        let local_available = self.project_context.is_some();
-        let local_disabled_reason = (!local_available).then(|| {
-            "`--local` writes into the current project. The Hub was not launched from a Unity project, so it has no project context to write into.".to_string()
+        let project_scope_available = self.skill_project_root.is_some();
+        let project_scope_note = (!project_scope_available).then(|| {
+            "Project scope needs a Git repository context. Launch the Hub from a Git repository or use User scope."
+                .to_string()
         });
-        let skill_input_error =
-            unity_core::versions::validate_skill_name(&self.skill_install_skill)
-                .err()
-                .map(|error| error.message);
-        let all_options = self.skill_install_options(None, true);
-        let all_command = self.command_preview(
-            self.cli.skill_install_spec(&all_options),
-            "unity skill install --all",
-        );
+        let scope = if self.skill_scope == SkillScopeVm::Project && !project_scope_available {
+            SkillScopeVm::User
+        } else {
+            self.skill_scope
+        };
 
-        let next_dry_run = self.next_skill_refresh_dry_run();
-        let refresh_command = self.command_preview(
-            self.cli.skill_refresh_spec(&SkillRefreshOptions {
-                yes: true,
-                dry_run: next_dry_run,
-                force: false,
-            }),
-            "unity skill refresh",
-        );
+        let repository_error = validate_github_repository(&self.skill_repo_input)
+            .err()
+            .map(|error| error.message);
+        let mut skill_error = validate_gh_skill_token(&self.skill_name_input)
+            .err()
+            .map(|error| error.message);
+        if skill_error.is_none()
+            && !self.skill_all
+            && trimmed_option(&self.skill_name_input).is_none()
+        {
+            skill_error = Some("Enter a skill name or choose to install all skills.".to_string());
+        }
+        let version_error = validate_gh_skill_version(&self.skill_version_input)
+            .err()
+            .map(|error| error.message);
+        let agent_error = validate_gh_skill_agent(&self.skill_agent_input)
+            .err()
+            .map(|error| error.message);
+
+        let options = GhSkillInstallOptions {
+            repository: self.skill_repo_input.trim().to_string(),
+            skill: trimmed_option(&self.skill_name_input),
+            version: trimmed_option(&self.skill_version_input),
+            agent: trimmed_option(&self.skill_agent_input),
+            scope: match scope {
+                SkillScopeVm::Project => GhSkillScope::Project,
+                SkillScopeVm::User => GhSkillScope::User,
+            },
+            all: self.skill_all,
+            force: self.skill_force,
+        };
+        let command = gh_skill::install_args(&options)
+            .map(|args| CommandSpec::new("gh", args).display())
+            .unwrap_or_else(|_| "gh skill install".to_string());
+        let valid = repository_error.is_none()
+            && skill_error.is_none()
+            && version_error.is_none()
+            && agent_error.is_none();
+        let can_install = valid && !job_running;
+
+        let update_command =
+            CommandSpec::new("gh", gh_skill::update_args(false, self.skill_force)).display();
+        let update_dry_run_command =
+            CommandSpec::new("gh", gh_skill::update_args(true, self.skill_force)).display();
+
+        let row_vms = self
+            .skill_rows
+            .data
+            .as_ref()
+            .map(|rows| rows.iter().map(skills::skill_row_vm).collect::<Vec<_>>());
+        let export = row_vms
+            .as_deref()
+            .map(skills::export_install_commands)
+            .unwrap_or_default();
 
         SkillsVm {
-            clients: self.load_state(ReadKind::SkillClients, &self.skill_clients, |clients| {
-                clients.iter().map(skill_client_vm).collect()
+            skills: self.load_state(ReadKind::SkillList, &self.skill_rows, |rows| {
+                rows.iter().map(skills::skill_row_vm).collect()
             }),
-            installs: self.load_state(ReadKind::SkillInstalls, &self.skill_installs, |installs| {
-                installs
-                    .iter()
-                    .map(|install| SkillInstallVm {
-                        path: install.path.clone(),
-                        client: install.client.clone(),
-                        skill: install.skill.clone(),
-                        status: install.status.clone(),
-                    })
-                    .collect()
-            }),
-            install: SkillInstallOptionsVm {
-                local: self.skill_install_local && local_available,
-                overwrite: self.skill_install_overwrite,
-                dry_run: self.skill_install_dry_run,
-                skill_input: self.skill_install_skill.clone(),
-                skill_input_error,
-                all_command,
+            install: SkillInstallFormVm {
+                repository: self.skill_repo_input.clone(),
+                repository_error,
+                skill: self.skill_name_input.clone(),
+                skill_error,
+                version: self.skill_version_input.clone(),
+                version_error,
+                agent: self.skill_agent_input.clone(),
+                agent_error,
+                scope,
+                project_scope_available,
+                project_scope_path: self
+                    .skill_project_root
+                    .as_ref()
+                    .map(|path| path.display().to_string()),
+                project_scope_note,
+                all: self.skill_all,
+                force: self.skill_force,
+                command,
+                can_install,
             },
-            result: self
-                .skill_result
-                .as_ref()
-                .map(|result| self.skill_run_vm(result)),
-            refresh_label: if next_dry_run {
-                "Preview refresh (dry run)".to_string()
-            } else {
-                "Refresh now".to_string()
-            },
-            refresh_previewed: self.skill_refresh_previewed,
-            refresh_hint: if next_dry_run {
-                "The first refresh is a dry run: it changes nothing and labels every row would-*."
-                    .to_string()
-            } else {
-                "The next refresh applies for real and reports one row per tracked install."
-                    .to_string()
-            },
-            refresh_command,
-            project_context: self.project_context.clone(),
-            local_available,
-            local_disabled_reason,
+            update_command,
+            update_dry_run_command,
             job_running,
-        }
-    }
-
-    /// The first refresh click after opening the page is a dry run; once a
-    /// preview has landed, the next click applies.
-    fn next_skill_refresh_dry_run(&self) -> bool {
-        !self.skill_refresh_previewed
-    }
-
-    fn skill_install_options(&self, client: Option<String>, all: bool) -> SkillInstallOptions {
-        SkillInstallOptions {
-            client,
-            all,
-            local: self.skill_install_local,
-            skill: trimmed_option(&self.skill_install_skill),
-            yes: self.skill_install_overwrite,
-            dry_run: self.skill_install_dry_run,
-            force: false,
-        }
-    }
-
-    fn skill_run_vm(&self, result: &SkillResult) -> SkillRunVm {
-        let rows: Vec<SkillOutcomeRowVm> = result.rows.iter().map(skill_outcome_row_vm).collect();
-        let force = self.skill_force_available().then(|| self.skill_force_vm());
-        SkillRunVm {
-            dry_run: result.dry_run,
-            rows,
-            force,
-        }
-    }
-
-    /// The `--force` offer, built from the exact request the last job ran.
-    ///
-    /// The explanation is part of the offer: the button never appears without
-    /// saying that the CLI did not write the conflicting copy.
-    fn skill_force_vm(&self) -> SkillForceVm {
-        let Some(run) = &self.skill_last_run else {
-            return SkillForceVm {
-                explanation: "The Unity CLI did not write that copy, so it left it alone. `--force` takes ownership of it and replaces it with the CLI's own. Only run it if you know who wrote it.".to_string(),
-                command: String::new(),
-                scope: "conflict row".to_string(),
-            };
-        };
-
-        let (scope, command) = match &run.scope {
-            SkillScope::Install {
-                client,
-                all,
-                local,
-                skill,
-                yes,
-            } => {
-                let options = SkillInstallOptions {
-                    client: client.clone(),
-                    all: *all,
-                    local: *local,
-                    skill: skill.clone(),
-                    yes: *yes,
-                    dry_run: false,
-                    force: true,
-                };
-                let scope = match client {
-                    Some(client) => format!("`{client}`"),
-                    None if *all => "`--all` install".to_string(),
-                    None => "install".to_string(),
-                };
-                let command = self.command_preview(
-                    self.cli.skill_install_spec(&options),
-                    "unity skill install --force",
-                );
-                (scope, command)
-            }
-            SkillScope::Refresh { yes } => {
-                let command = self.command_preview(
-                    self.cli.skill_refresh_spec(&SkillRefreshOptions {
-                        yes: *yes,
-                        dry_run: false,
-                        force: true,
-                    }),
-                    "unity skill refresh --force",
-                );
-                ("refresh".to_string(), command)
-            }
-        };
-
-        SkillForceVm {
-            explanation: format!(
-                "The Unity CLI did not write the {scope} copy, so it left it alone rather than overwrite it. `--force` takes ownership of that copy and replaces it with the CLI's own. Only run it if you know who wrote it."
-            ),
-            command,
-            scope,
+            export,
         }
     }
 
@@ -5419,12 +5135,7 @@ impl App {
             Page::Projects => self.load_projects_page(false),
             Page::Templates => self.load_templates(false),
             Page::Processes => self.load_processes(false),
-            Page::Skills => {
-                // Entering the page starts a fresh preview cycle, so the
-                // documented first-click dry run holds after navigation.
-                self.skill_refresh_previewed = false;
-                self.load_skills_page(false)
-            }
+            Page::Skills => self.load_skills_page(false),
             Page::Diagnostics => self.load_diagnostics_page(false),
             Page::Changelog => self.load_changelog_page(false),
             Page::Toolchain => self.load_toolchain(false),
@@ -8694,124 +8405,6 @@ fn verify_status(status: &str) -> CheckStatus {
     }
 }
 
-fn skill_client_vm(client: &SkillClientInfo) -> SkillClientVm {
-    SkillClientVm {
-        client: client.client.clone(),
-        label: skill_client_label(&client.client),
-        path: client.path.clone(),
-        installed: client.is_installed(),
-    }
-}
-
-fn skill_client_label(client: &str) -> String {
-    match client {
-        "claude-code" => "Claude Code".to_string(),
-        "claude-desktop" => "Claude Desktop".to_string(),
-        "grok" => "Grok".to_string(),
-        "cursor" => "Cursor".to_string(),
-        "windsurf" => "Windsurf".to_string(),
-        "vscode" => "VS Code".to_string(),
-        "cline" => "Cline".to_string(),
-        "codex" => "Codex".to_string(),
-        "opencode" => "OpenCode".to_string(),
-        "antigravity" => "Antigravity".to_string(),
-        "qwen" => "Qwen".to_string(),
-        "" => "Unknown client".to_string(),
-        other => humanize_identifier(other),
-    }
-}
-
-fn skill_outcome_row_vm(row: &SkillRefreshRow) -> SkillOutcomeRowVm {
-    SkillOutcomeRowVm {
-        path: row.path.clone(),
-        client: row.client.clone(),
-        skill: row.skill.clone(),
-        outcome: skill_outcome_vm(row.outcome()),
-        skip_reason: row.reason().map(str::to_string),
-    }
-}
-
-fn skill_outcome_vm(outcome: unity_core::models::SkillOutcome) -> SkillOutcomeVm {
-    use unity_core::models::SkillOutcome as Cli;
-    match outcome {
-        Cli::Refreshed => SkillOutcomeVm::Refreshed,
-        Cli::UpToDate => SkillOutcomeVm::UpToDate,
-        Cli::Pruned => SkillOutcomeVm::Pruned,
-        Cli::Skipped => SkillOutcomeVm::Skipped,
-        Cli::Conflict => SkillOutcomeVm::Conflict,
-        Cli::WouldUpdate => SkillOutcomeVm::WouldUpdate,
-        Cli::WouldSkip => SkillOutcomeVm::WouldSkip,
-        Cli::WouldPrune => SkillOutcomeVm::WouldPrune,
-        Cli::Unknown(value) => SkillOutcomeVm::Unknown(value),
-    }
-}
-
-/// Extracts the outcome rows from a streamed terminal frame.
-///
-/// The documented shape is `data.items[]`. Older betas answer a single-object
-/// frame with `skipped: true` instead, so that flag is mapped to a single
-/// `skipped` row using the request's client/skill for identity. Nothing is
-/// invented: every field comes from the CLI frame or the request the user
-/// clicked.
-fn skill_rows_from_result(value: &Value, run: Option<&SkillRun>) -> Vec<SkillRefreshRow> {
-    let data = value.get("data").cloned().unwrap_or(Value::Null);
-    let parsed: Vec<SkillRefreshRow> =
-        unity_core::envelope::parse_items(Some(data.clone()), &["items"]).unwrap_or_default();
-    if !parsed.is_empty() {
-        return parsed;
-    }
-    // An explicit empty `items` array is a real answer ("nothing tracked").
-    if data.get("items").is_some() {
-        return Vec::new();
-    }
-
-    let Some(object) = data.as_object() else {
-        return Vec::new();
-    };
-
-    let skipped = object
-        .get("skipped")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let status = ["status", "outcome", "result"]
-        .iter()
-        .find_map(|key| object.get(*key).and_then(Value::as_str))
-        .map(str::trim)
-        .filter(|status| !status.is_empty())
-        .map(str::to_string)
-        .or_else(|| skipped.then(|| "skipped".to_string()));
-    let Some(status) = status else {
-        return Vec::new();
-    };
-
-    let (client, skill) = match run.map(|run| &run.scope) {
-        Some(SkillScope::Install { client, skill, .. }) => (
-            client.clone().unwrap_or_default(),
-            skill.clone().unwrap_or_default(),
-        ),
-        _ => (String::new(), String::new()),
-    };
-    let skip_reason = ["skipReason", "reason", "message"]
-        .iter()
-        .find_map(|key| object.get(*key).and_then(Value::as_str))
-        .map(str::trim)
-        .filter(|reason| !reason.is_empty())
-        .map(str::to_string);
-
-    vec![SkillRefreshRow {
-        path: object
-            .get("path")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
-        client,
-        skill,
-        status,
-        skip_reason,
-        extra: Map::new(),
-    }]
-}
-
 fn editor_row_vm(editor: &Editor) -> EditorRowVm {
     EditorRowVm {
         version: editor.version.clone(),
@@ -9049,17 +8642,13 @@ fn load_environment(cli: UnityCli) -> Task<Message> {
     )
 }
 
-fn load_skill_clients(cli: UnityCli) -> Task<Message> {
+fn load_skill_list(cwd: Option<PathBuf>) -> Task<Message> {
     Task::perform(
-        run_blocking(move || cli.skill_clients()),
-        Message::SkillClientsLoaded,
-    )
-}
-
-fn load_skill_installs(cli: UnityCli) -> Task<Message> {
-    Task::perform(
-        run_blocking(move || cli.skills()),
-        Message::SkillInstallsLoaded,
+        run_blocking(move || {
+            let cli = ToolCli { name: "gh" };
+            gh_skill::list(&cli, cwd.as_deref())
+        }),
+        Message::SkillListLoaded,
     )
 }
 
@@ -12755,187 +12344,6 @@ mod tests {
     }
 
     #[test]
-    fn skills_vm_maps_clients_installs_and_every_outcome_row() {
-        let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Skills;
-        app.project_context = Some("/home/ada/Games/Orbital".to_string());
-        app.skill_clients.data = Some(vec![
-            SkillClientInfo {
-                client: "claude-code".to_string(),
-                path: "/home/ada/.claude/skills".to_string(),
-                installed: Some(true),
-                ..SkillClientInfo::default()
-            },
-            SkillClientInfo {
-                client: "cursor".to_string(),
-                path: "/home/ada/.cursor/skills".to_string(),
-                status: "absent".to_string(),
-                ..SkillClientInfo::default()
-            },
-        ]);
-        app.skill_installs.data = Some(vec![TrackedSkillInstall {
-            path: "/home/ada/.claude/skills/unity-cli/SKILL.md".to_string(),
-            client: "claude-code".to_string(),
-            skill: "unity-cli".to_string(),
-            status: "installed".to_string(),
-            ..TrackedSkillInstall::default()
-        }]);
-        let statuses = [
-            "refreshed",
-            "up-to-date",
-            "pruned",
-            "skipped",
-            "conflict",
-            "would-update",
-            "would-skip",
-            "would-prune",
-        ];
-        app.skill_result = Some(SkillResult {
-            dry_run: true,
-            rows: statuses
-                .iter()
-                .enumerate()
-                .map(|(index, status)| skill_row(status, (index == 3).then_some("Outdated copy.")))
-                .collect(),
-        });
-
-        let vm = app.view_model();
-        let PageVm::Skills(skills) = &vm.page else {
-            panic!("expected the Skills page");
-        };
-
-        let clients = skills.clients.data().expect("clients");
-        assert_eq!(clients[0].label, "Claude Code");
-        assert_eq!(clients[0].client, "claude-code");
-        assert_eq!(clients[0].path, "/home/ada/.claude/skills");
-        assert!(clients[0].installed);
-        assert!(!clients[1].installed);
-
-        let installs = skills.installs.data().expect("installs");
-        assert_eq!(installs[0].skill, "unity-cli");
-        assert_eq!(installs[0].status, "installed");
-
-        assert!(skills.local_available);
-        let result = skills.result.as_ref().expect("result");
-        assert!(result.dry_run);
-        assert_eq!(
-            result
-                .rows
-                .iter()
-                .map(|row| row.outcome.clone())
-                .collect::<Vec<_>>(),
-            vec![
-                SkillOutcomeVm::Refreshed,
-                SkillOutcomeVm::UpToDate,
-                SkillOutcomeVm::Pruned,
-                SkillOutcomeVm::Skipped,
-                SkillOutcomeVm::Conflict,
-                SkillOutcomeVm::WouldUpdate,
-                SkillOutcomeVm::WouldSkip,
-                SkillOutcomeVm::WouldPrune,
-            ]
-        );
-        assert_eq!(
-            result.rows[3].skip_reason.as_deref(),
-            Some("Outdated copy.")
-        );
-        // A dry-run row is labelled with the CLI's own would-* word.
-        assert_eq!(result.rows[5].outcome.label(), "would-update");
-        assert!(result.force.is_some(), "a conflict must offer --force");
-        assert_eq!(skills.refresh_label, "Preview refresh (dry run)");
-    }
-
-    #[test]
-    fn local_option_is_gated_on_a_known_project_context() {
-        let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Skills;
-        app.project_context = None;
-        app.skill_install_local = false;
-
-        let _ = app.update(Message::SkillLocalToggled(true));
-        assert!(!app.skill_install_local);
-        assert!(app.notice.is_some());
-
-        let vm = app.view_model();
-        let PageVm::Skills(skills) = &vm.page else {
-            panic!("expected the Skills page");
-        };
-        assert!(!skills.local_available);
-        assert!(skills
-            .local_disabled_reason
-            .as_deref()
-            .is_some_and(|reason| reason.contains("project")));
-
-        app.notice = None;
-        app.project_context = Some("/home/ada/Games/Orbital".to_string());
-        let _ = app.update(Message::SkillLocalToggled(true));
-        assert!(app.skill_install_local);
-        assert!(app.notice.is_none());
-
-        let vm = app.view_model();
-        let PageVm::Skills(skills) = &vm.page else {
-            panic!("expected the Skills page");
-        };
-        assert!(skills.local_available);
-        assert!(skills.install.local);
-        assert_eq!(
-            skills.project_context.as_deref(),
-            Some("/home/ada/Games/Orbital")
-        );
-    }
-
-    #[test]
-    fn the_first_refresh_click_is_a_dry_run_that_labels_would_rows() {
-        let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Skills;
-        assert!(app.next_skill_refresh_dry_run());
-
-        app.skill_last_run = Some(SkillRun {
-            scope: SkillScope::Refresh { yes: true },
-            dry_run: true,
-            force: false,
-            project_context: None,
-        });
-        let frame = serde_json::json!({
-            "type": "result",
-            "success": true,
-            "data": {
-                "items": [
-                    { "path": "/a", "client": "cursor", "skill": "unity-cli", "status": "would-update" },
-                    { "path": "/b", "client": "codex", "skill": "unity-cli", "status": "would-skip", "skipReason": "Outdated copy." }
-                ]
-            }
-        });
-        app.note_skill_outcome("skill-refresh", JobState::Succeeded, Some(&frame));
-
-        assert!(!app.next_skill_refresh_dry_run());
-        let result = app.skill_result.as_ref().expect("result");
-        assert!(result.dry_run);
-        assert_eq!(result.rows.len(), 2);
-        assert_eq!(
-            result.rows[0].outcome(),
-            unity_core::models::SkillOutcome::WouldUpdate
-        );
-        assert_eq!(
-            result.rows[1].outcome(),
-            unity_core::models::SkillOutcome::WouldSkip
-        );
-
-        let vm = app.view_model();
-        let PageVm::Skills(skills) = &vm.page else {
-            panic!("expected the Skills page");
-        };
-        assert_eq!(skills.refresh_label, "Refresh now");
-        let result = skills.result.as_ref().expect("result");
-        assert_eq!(result.rows[0].outcome, SkillOutcomeVm::WouldUpdate);
-        assert_eq!(result.rows[1].outcome, SkillOutcomeVm::WouldSkip);
-        assert_eq!(
-            result.rows[1].skip_reason.as_deref(),
-            Some("Outdated copy.")
-        );
-    }
-
-    #[test]
     fn the_same_advisory_is_admitted_only_once() {
         let (mut app, _) = App::boot();
         app.notifications.clear();
@@ -12981,40 +12389,24 @@ mod tests {
     }
 
     #[test]
-    fn the_start_refresh_message_starts_the_dry_run_argv_on_the_first_click() {
-        let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Skills;
-        app.cli.set_override_path(Some(startable_cli()));
-
-        let _ = app.update(Message::StartSkillRefresh);
-        let job = app.active_job.as_ref().expect("the refresh job started");
-        assert_eq!(job.kind, "skill-refresh");
-        assert!(job.command.contains("skill refresh"));
-        assert!(job.command.contains("--yes"));
-        assert!(
-            job.command.contains("--dry-run"),
-            "the first refresh message must start the dry-run argv: {}",
-            job.command
-        );
-        assert!(!job.command.contains("--force"));
-        let _ = app.update(Message::CancelJob);
-
-        // After a preview, the same message applies instead of previewing.
-        app.skill_refresh_previewed = true;
-        app.active_job = None;
-        let _ = app.update(Message::StartSkillRefresh);
-        let job = app.active_job.as_ref().expect("the apply job started");
-        assert!(!job.command.contains("--dry-run"));
-        let _ = app.update(Message::CancelJob);
-    }
-
-    #[test]
     fn a_replacement_job_gets_its_own_log_identity() {
         let mut app = connected_app("1.0.0-beta.17");
         app.page = Page::Skills;
-        app.cli.set_override_path(Some(startable_cli()));
+        let spec = || {
+            #[cfg(windows)]
+            let args = vec![
+                "/C".to_string(),
+                "ping".to_string(),
+                "-n".to_string(),
+                "6".to_string(),
+                "127.0.0.1".to_string(),
+            ];
+            #[cfg(not(windows))]
+            let args = vec!["-c".to_string(), "sleep 5".to_string()];
+            CommandSpec::new(startable_cli(), args)
+        };
 
-        let _ = app.update(Message::StartSkillRefresh);
+        let _ = app.start_job("test-job", spec());
         let first = app
             .view_model()
             .shell
@@ -13034,8 +12426,7 @@ mod tests {
 
         // Dismissing the finished card lets the next job take the same slot.
         let _ = app.update(Message::DismissJob);
-        app.skill_refresh_previewed = true;
-        let _ = app.update(Message::StartSkillRefresh);
+        let _ = app.start_job("test-job", spec());
         let second = app
             .view_model()
             .shell
@@ -13050,21 +12441,6 @@ mod tests {
             app.active_job.as_ref().expect("second job active").id
         );
         let _ = app.update(Message::CancelJob);
-    }
-
-    #[test]
-    fn entering_the_skills_page_resets_the_preview_cycle() {
-        let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Overview;
-        app.skill_refresh_previewed = true;
-
-        let _ = app.update(Message::Navigate(Page::Skills));
-
-        assert_eq!(app.page, Page::Skills);
-        assert!(
-            !app.skill_refresh_previewed,
-            "the first refresh click after opening the page must be a dry run"
-        );
     }
 
     #[test]
@@ -13151,302 +12527,6 @@ mod tests {
     }
 
     #[test]
-    fn start_skill_install_refuses_local_without_a_project_context() {
-        let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Skills;
-        app.cli.set_override_path(Some(startable_cli()));
-        app.project_context = None;
-        // Simulate a stale or replayed form state: the controller must still
-        // refuse `--local` without a project context.
-        app.skill_install_local = true;
-
-        let _ = app.update(Message::InstallSkill("cursor".to_string()));
-
-        assert!(app.active_job.is_none());
-        let notice = app.notice.as_ref().expect("refusal notice");
-        assert!(notice.text.contains("--local"));
-        assert!(notice.text.contains("project"));
-    }
-
-    #[test]
-    fn force_skill_last_run_refuses_without_a_conflict_row() {
-        let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Skills;
-        app.cli.set_override_path(Some(startable_cli()));
-        app.skill_last_run = Some(SkillRun {
-            scope: SkillScope::Install {
-                client: Some("vscode".to_string()),
-                all: false,
-                local: false,
-                skill: Some("unity-cli".to_string()),
-                yes: false,
-            },
-            dry_run: false,
-            force: false,
-            project_context: None,
-        });
-        app.skill_result = Some(SkillResult {
-            dry_run: false,
-            rows: vec![skill_row("refreshed", None)],
-        });
-
-        let _ = app.update(Message::ForceSkillLastRun);
-
-        assert!(
-            app.active_job.is_none(),
-            "a force run without a conflict row must not start"
-        );
-        let notice = app.notice.as_ref().expect("refusal notice");
-        assert!(notice.text.contains("conflict"));
-
-        // The same action is honoured once the result actually has a conflict.
-        app.skill_result = Some(SkillResult {
-            dry_run: false,
-            rows: vec![skill_row("conflict", Some("Not written by the CLI."))],
-        });
-        let _ = app.update(Message::ForceSkillLastRun);
-        let job = app.active_job.as_ref().expect("the forced job started");
-        assert!(job.command.contains("--force"));
-        let _ = app.update(Message::CancelJob);
-    }
-
-    #[test]
-    fn force_explanation_names_the_all_and_refresh_scopes_without_duplicating_the() {
-        let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Skills;
-        app.skill_result = Some(SkillResult {
-            dry_run: false,
-            rows: vec![skill_row("conflict", Some("Not written by the CLI."))],
-        });
-        app.skill_last_run = Some(SkillRun {
-            scope: SkillScope::Install {
-                client: None,
-                all: true,
-                local: false,
-                skill: None,
-                yes: false,
-            },
-            dry_run: false,
-            force: false,
-            project_context: None,
-        });
-
-        let vm = app.view_model();
-        let PageVm::Skills(skills) = &vm.page else {
-            panic!("expected the Skills page");
-        };
-        let explanation = &skills
-            .result
-            .as_ref()
-            .expect("result")
-            .force
-            .as_ref()
-            .expect("force offer")
-            .explanation;
-        assert!(!explanation.contains("the the"), "{explanation}");
-        assert!(
-            explanation.contains("the `--all` install copy"),
-            "{explanation}"
-        );
-
-        app.skill_last_run = Some(SkillRun {
-            scope: SkillScope::Refresh { yes: true },
-            dry_run: false,
-            force: false,
-            project_context: None,
-        });
-        let vm = app.view_model();
-        let PageVm::Skills(skills) = &vm.page else {
-            panic!("expected the Skills page");
-        };
-        let explanation = &skills
-            .result
-            .as_ref()
-            .expect("result")
-            .force
-            .as_ref()
-            .expect("force offer")
-            .explanation;
-        assert!(!explanation.contains("the the"), "{explanation}");
-        assert!(explanation.contains("the refresh copy"), "{explanation}");
-    }
-
-    #[test]
-    fn skill_rows_parse_items_and_the_single_skipped_frame() {
-        let frame = serde_json::json!({
-            "type": "result",
-            "success": true,
-            "data": {
-                "items": [
-                    { "path": "/a", "client": "cursor", "skill": "unity-cli", "status": "refreshed" },
-                    { "path": "/b", "client": "codex", "skill": "unity-cli", "outcome": "up-to-date" }
-                ]
-            }
-        });
-        let rows = skill_rows_from_result(&frame, None);
-        assert_eq!(rows.len(), 2);
-        assert_eq!(
-            rows[0].outcome(),
-            unity_core::models::SkillOutcome::Refreshed
-        );
-        assert_eq!(
-            rows[1].outcome(),
-            unity_core::models::SkillOutcome::UpToDate
-        );
-
-        let skipped = serde_json::json!({
-            "type": "result",
-            "success": true,
-            "data": { "skipped": true, "skipReason": "The copy is older." }
-        });
-        let run = SkillRun {
-            scope: SkillScope::Install {
-                client: Some("cursor".to_string()),
-                all: false,
-                local: false,
-                skill: Some("unity-cli".to_string()),
-                yes: false,
-            },
-            dry_run: false,
-            force: false,
-            project_context: None,
-        };
-        let rows = skill_rows_from_result(&skipped, Some(&run));
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].client, "cursor");
-        assert_eq!(rows[0].skill, "unity-cli");
-        assert_eq!(rows[0].outcome(), unity_core::models::SkillOutcome::Skipped);
-        assert_eq!(rows[0].reason(), Some("The copy is older."));
-
-        // An explicit empty items array is the CLI saying "nothing tracked",
-        // not a reason to invent a row.
-        let empty = serde_json::json!({ "data": { "items": [] } });
-        assert!(skill_rows_from_result(&empty, Some(&run)).is_empty());
-    }
-
-    #[test]
-    fn skill_force_is_only_offered_after_a_conflict_and_names_the_request() {
-        let mut app = connected_app("1.0.0-beta.17");
-        // The command preview needs a resolvable CLI; without a pinned path it
-        // degrades to the static fallback on machines without a `unity` binary.
-        app.cli.set_override_path(Some(temporary_cli()));
-        app.page = Page::Skills;
-        app.skill_last_run = Some(SkillRun {
-            scope: SkillScope::Install {
-                client: Some("vscode".to_string()),
-                all: false,
-                local: false,
-                skill: Some("unity-cli".to_string()),
-                yes: true,
-            },
-            dry_run: false,
-            force: false,
-            project_context: None,
-        });
-
-        app.skill_result = Some(SkillResult {
-            dry_run: false,
-            rows: vec![skill_row("refreshed", None)],
-        });
-        let vm = app.view_model();
-        let PageVm::Skills(skills) = &vm.page else {
-            panic!("expected the Skills page");
-        };
-        assert!(skills.result.as_ref().expect("result").force.is_none());
-
-        app.skill_result = Some(SkillResult {
-            dry_run: false,
-            rows: vec![skill_row("conflict", Some("Not written by the CLI."))],
-        });
-        let vm = app.view_model();
-        let PageVm::Skills(skills) = &vm.page else {
-            panic!("expected the Skills page");
-        };
-        let force = skills
-            .result
-            .as_ref()
-            .expect("result")
-            .force
-            .as_ref()
-            .expect("force offer");
-        assert!(force.explanation.contains("did not write"));
-        assert!(force.command.contains("--force"));
-        assert!(force.command.contains("vscode"));
-        assert_eq!(force.scope, "`vscode`");
-    }
-
-    #[test]
-    fn every_skill_read_has_its_own_retry_target() {
-        let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Skills;
-        app.skill_clients.error = Some(UnityError::new("TIMEOUT", "The read timed out."));
-        app.skill_installs.error = Some(UnityError::new("TIMEOUT", "The read timed out."));
-        app.note_read_failed(ReadKind::SkillClients);
-        app.note_read_failed(ReadKind::SkillInstalls);
-
-        let vm = app.view_model();
-        let PageVm::Skills(skills) = &vm.page else {
-            panic!("expected the Skills page");
-        };
-        assert_eq!(
-            retry_kind(&skills.clients),
-            &ErrorActionKind::Retry("read:skill-clients".to_string())
-        );
-        assert_eq!(
-            retry_kind(&skills.installs),
-            &ErrorActionKind::Retry("read:skill-installs".to_string())
-        );
-    }
-
-    #[test]
-    fn a_finished_skill_job_reloads_the_reads_without_a_restart() {
-        let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Skills;
-        app.skill_last_run = Some(SkillRun {
-            scope: SkillScope::Refresh { yes: true },
-            dry_run: false,
-            force: false,
-            project_context: None,
-        });
-        let frame = serde_json::json!({
-            "type": "result",
-            "success": true,
-            "data": {
-                "items": [
-                    { "path": "/a", "client": "cursor", "skill": "unity-cli", "status": "refreshed" }
-                ]
-            }
-        });
-
-        let _ = app.handle_finished_job(
-            "skill-refresh".to_string(),
-            JobState::Succeeded,
-            None,
-            Some(frame),
-        );
-
-        assert_eq!(
-            app.skill_result.as_ref().expect("result").rows[0].outcome(),
-            unity_core::models::SkillOutcome::Refreshed
-        );
-        // Both reads are restarted so the new status is reflected on the next
-        // frame without an app restart.
-        assert!(app.skill_clients.loading);
-        assert!(app.skill_installs.loading);
-    }
-
-    fn skill_row(status: &str, reason: Option<&str>) -> SkillRefreshRow {
-        SkillRefreshRow {
-            path: "/home/ada/.cursor/skills/unity-cli/SKILL.md".to_string(),
-            client: "cursor".to_string(),
-            skill: "unity-cli".to_string(),
-            status: status.to_string(),
-            skip_reason: reason.map(str::to_string),
-            ..SkillRefreshRow::default()
-        }
-    }
-
-    #[test]
     fn docs_cache_is_scoped_to_the_loaded_version_and_scope() {
         let mut app = app_with_changelog("1.0.0-beta.18");
         app.docs_cache.insert(
@@ -13520,5 +12600,190 @@ mod tests {
         assert_ne!(toast.id, 0);
         let _ = app.update(Message::ToastExpired(toast.id));
         assert!(app.view_model().shell.toast.is_none());
+    }
+    #[test]
+    fn skills_vm_exposes_project_scope_only_with_git_root() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Skills;
+        app.skill_project_root = None;
+        app.skill_scope = SkillScopeVm::Project;
+
+        let vm = app.view_model();
+        let PageVm::Skills(skills) = &vm.page else {
+            panic!("expected the Skills page");
+        };
+        assert!(!skills.install.project_scope_available);
+        assert!(skills.install.project_scope_note.is_some());
+        assert_eq!(skills.install.scope, SkillScopeVm::User);
+
+        app.skill_project_root = Some(PathBuf::from("/home/ada/Games/Orbital"));
+        app.skill_scope = SkillScopeVm::Project;
+        let vm = app.view_model();
+        let PageVm::Skills(skills) = &vm.page else {
+            panic!("expected the Skills page");
+        };
+        assert!(skills.install.project_scope_available);
+        assert!(skills.install.project_scope_note.is_none());
+        assert_eq!(skills.install.scope, SkillScopeVm::Project);
+    }
+
+    #[test]
+    fn install_from_github_requires_valid_repo_and_skill_or_all() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Skills;
+        app.skill_repo_input = "not-a-repo".to_string();
+        app.skill_name_input = "gh".to_string();
+        let vm = app.view_model();
+        let PageVm::Skills(skills) = &vm.page else {
+            panic!("expected the Skills page");
+        };
+        assert!(skills.install.repository_error.is_some());
+        assert!(!skills.install.can_install);
+
+        app.skill_repo_input = "cli/cli".to_string();
+        app.skill_name_input = String::new();
+        app.skill_all = false;
+        let vm = app.view_model();
+        let PageVm::Skills(skills) = &vm.page else {
+            panic!("expected the Skills page");
+        };
+        assert!(skills.install.skill_error.is_some());
+        assert!(!skills.install.can_install);
+
+        app.skill_all = true;
+        let vm = app.view_model();
+        let PageVm::Skills(skills) = &vm.page else {
+            panic!("expected the Skills page");
+        };
+        assert!(skills.install.skill_error.is_none());
+        assert!(skills.install.can_install);
+        assert!(skills.install.command.contains("--all"));
+    }
+
+    #[test]
+    fn skills_vm_maps_rows_export_and_warnings() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Skills;
+        app.skill_rows.data = Some(vec![
+            GhSkill {
+                skill_name: "gh".to_string(),
+                source_url: "https://github.com/cli/cli".to_string(),
+                scope: "user".to_string(),
+                version: "v2.106.1".to_string(),
+                agent_hosts: vec!["codex".to_string()],
+                ..GhSkill::default()
+            },
+            GhSkill {
+                skill_name: "local".to_string(),
+                scope: "user".to_string(),
+                path: "/home/ada/.agents/skills/local".to_string(),
+                ..GhSkill::default()
+            },
+        ]);
+        let vm = app.view_model();
+        let PageVm::Skills(skills) = &vm.page else {
+            panic!("expected the Skills page");
+        };
+        let rows = skills.skills.data().expect("rows");
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].github_backed);
+        assert!(!rows[1].github_backed);
+        assert!(rows[1].warning.is_some());
+        assert_eq!(skills.export.included, 1);
+        assert_eq!(skills.export.skipped, vec!["local".to_string()]);
+        assert_eq!(
+            skills.export.command,
+            "gh skill install cli/cli gh@v2.106.1 --scope user --agent codex"
+        );
+    }
+
+    #[test]
+    fn project_scope_action_is_rejected_without_a_git_root() {
+        let (mut app, _) = App::boot();
+        app.page = Page::Skills;
+        app.skill_project_root = None;
+        app.skill_scope = SkillScopeVm::User;
+        let _ = app.update(Message::SkillScopeChanged(SkillScopeVm::Project));
+        assert_eq!(app.skill_scope, SkillScopeVm::User);
+        assert!(app.notice.is_some());
+    }
+
+    #[test]
+    fn installing_gh_skill_runs_a_job_with_validated_argv() {
+        if (ToolCli { name: "gh" }).resolve().is_none() {
+            return;
+        }
+        let (mut app, _) = App::boot();
+        app.page = Page::Skills;
+        app.skill_repo_input = "cli/cli".to_string();
+        app.skill_name_input = "gh".to_string();
+        app.skill_scope = SkillScopeVm::User;
+        app.skill_project_root = None;
+
+        let _ = app.update(Message::InstallSkillFromRepo);
+        let job = app.active_job.as_ref().expect("install job started");
+        assert_eq!(job.kind, "gh-skill-install");
+        assert!(job.command.contains("skill install cli/cli gh"));
+        assert!(job.command.contains("--scope user"));
+        let _ = app.update(Message::CancelJob);
+    }
+
+    #[test]
+    fn preview_skill_update_runs_dry_run_and_update_all_runs_apply() {
+        if (ToolCli { name: "gh" }).resolve().is_none() {
+            return;
+        }
+        let (mut app, _) = App::boot();
+        app.page = Page::Skills;
+        app.skill_scope = SkillScopeVm::User;
+        app.skill_project_root = None;
+        let _ = app.update(Message::PreviewSkillUpdate);
+        let job = app.active_job.as_ref().expect("preview job");
+        assert_eq!(job.kind, "gh-skill-update");
+        assert!(job.command.contains("skill update --all"));
+        assert!(job.command.contains("--dry-run"));
+
+        let (mut app, _) = App::boot();
+        app.page = Page::Skills;
+        app.skill_scope = SkillScopeVm::User;
+        app.skill_project_root = None;
+        let _ = app.update(Message::UpdateSkills);
+        let job = app.active_job.as_ref().expect("update job");
+        assert_eq!(job.kind, "gh-skill-update");
+        assert!(job.command.contains("skill update --all"));
+        assert!(!job.command.contains("--dry-run"));
+    }
+
+    #[test]
+    fn skill_list_retry_is_read_kind_scoped() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.skill_rows.error = Some(UnityError::new("TIMEOUT", "The read timed out."));
+        app.note_read_failed(ReadKind::SkillList);
+
+        let vm = app.view_model();
+        let PageVm::Skills(skills) = &vm.page else {
+            panic!("expected the Skills page");
+        };
+        assert_eq!(
+            retry_kind(&skills.skills),
+            &ErrorActionKind::Retry("read:skill-list".to_string())
+        );
+    }
+
+    #[test]
+    fn a_finished_gh_skill_job_reloads_the_list() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.skill_rows.data = Some(Vec::new());
+
+        let _ = app.handle_finished_job(
+            "gh-skill-install".to_string(),
+            JobState::Succeeded,
+            None,
+            None,
+        );
+
+        assert!(app.skill_rows.loading);
     }
 }

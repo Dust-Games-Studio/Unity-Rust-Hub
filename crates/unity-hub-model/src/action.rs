@@ -1,6 +1,6 @@
 use crate::{
-    DiagnoseTopic, DocsScopeVm, ErrorActionVm, NewProjectField, Page, TemplateAuthoringMode,
-    TemplateField, TemplateKindFilter, ToolId, UpgradeCloudChoice,
+    DiagnoseTopic, DocsScopeVm, ErrorActionVm, NewProjectField, Page, SkillScopeVm,
+    TemplateAuthoringMode, TemplateField, TemplateKindFilter, ToolId, UpgradeCloudChoice,
 };
 
 /// Everything a screen is allowed to ask the application to do.
@@ -141,29 +141,26 @@ pub enum UiAction {
     UpgradeCloudProjectChanged(String),
     UpgradeConfirmed(bool),
     StartUpgrade,
-    /// Installs the Unity agent skill to one client (the stable client id).
-    /// The current install options apply; the client is a token, never a row
-    /// index.
-    InstallSkill(String),
-    /// Installs the skill to every supported client (`--all`).
-    InstallAllSkills,
-    /// `--local`: write into the current project. Ignored by the controller
-    /// when no project context is known.
-    SkillLocalToggled(bool),
-    /// `--yes`: replace an outdated copy instead of letting the CLI skip it.
-    SkillOverwriteToggled(bool),
-    /// `--dry-run` for an install.
-    SkillDryRunToggled(bool),
-    /// Types the optional `--skill <name>` filter.
+    /// Types the GitHub repository the new skill is installed from.
+    SkillRepositoryChanged(String),
+    /// Types the optional skill name or path.
     SkillNameChanged(String),
-    /// Runs the next refresh. The first click after opening the page is a
-    /// dry run; later clicks apply.
-    StartSkillRefresh,
-    /// Runs an explicit `--dry-run` refresh, even after a real refresh.
-    PreviewSkillRefresh,
-    /// Re-runs the last skill install/refresh with `--force` after a conflict
-    /// row explained that the CLI did not write that copy.
-    ForceSkillLastRun,
+    /// Types the optional version or git ref to pin.
+    SkillVersionChanged(String),
+    /// Types the optional target agent id.
+    SkillAgentChanged(String),
+    /// Picks project or user scope.
+    SkillScopeChanged(SkillScopeVm),
+    /// Installs every skill in the repository (`--all`).
+    SkillAllToggled(bool),
+    /// Replaces existing copies (`--force`).
+    SkillForceToggled(bool),
+    /// Runs `gh skill install` with the form's validated options.
+    InstallSkillFromRepo,
+    /// Runs `gh skill update --all --dry-run`.
+    PreviewSkillUpdate,
+    /// Runs `gh skill update --all`.
+    UpdateSkills,
     ChangelogTargetChanged(String),
     LoadChangelog,
     ToggleRawChangelog,
