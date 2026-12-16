@@ -112,21 +112,28 @@ fn sidebar(vm: &ViewModel) -> Element<'_, UiAction> {
     let nav_item = |page: Page| -> Element<'_, UiAction> {
         let active = vm.shell.page == page;
 
-        button(
-            row![
-                icon(page_icon(page), font::ICON),
-                text(page_label(page))
-                    .size(font::BODY)
-                    .font(fonts::regular()),
-            ]
-            .spacing(12)
-            .align_y(Center),
-        )
-        .width(Fill)
-        .padding([10.0, 12.0])
-        .style(theme::nav_button(active))
-        .on_press(UiAction::Navigate(page))
-        .boxed()
+        let mut label = row![
+            icon(page_icon(page), font::ICON),
+            text(page_label(page))
+                .size(font::BODY)
+                .font(fonts::regular()),
+        ]
+        .spacing(12)
+        .align_y(Center)
+        .width(Fill);
+
+        if page == Page::Toolchain && vm.shell.update_available {
+            label = label
+                .push(space().width(Fill).boxed())
+                .push(status_dot(Tone::Warning));
+        }
+
+        button(label)
+            .width(Fill)
+            .padding([10.0, 12.0])
+            .style(theme::nav_button(active))
+            .on_press(UiAction::Navigate(page))
+            .boxed()
     };
 
     let primary_nav = column(

@@ -64,6 +64,10 @@ pub fn all() -> Vec<Fixture> {
             view_model: toolchain_update_available(),
         },
         Fixture {
+            name: "Toolchain · Unity update flow and license",
+            view_model: toolchain_unity_flow(),
+        },
+        Fixture {
             name: "Toolchain · up to date with release link",
             view_model: toolchain_up_to_date_release_link(),
         },
@@ -501,6 +505,7 @@ fn shell(page: Page) -> ShellVm {
         rail_open: false,
         toast: None,
         job: None,
+        update_available: false,
     }
 }
 
@@ -712,6 +717,7 @@ fn tool_path(id: ToolId) -> &'static str {
 }
 
 fn installed_identity(id: ToolId, version: &str) -> ToolIdentityVm {
+    let unity = id == ToolId::Unity;
     ToolIdentityVm {
         installed: true,
         path: Some(tool_path(id).to_string()),
@@ -719,6 +725,10 @@ fn installed_identity(id: ToolId, version: &str) -> ToolIdentityVm {
         channel: None,
         detail: None,
         version_error: None,
+        install_path: unity.then(|| "/home/ada/Unity/Editors".to_string()),
+        platform: unity.then(|| "linux x86_64".to_string()),
+        runtime: unity.then(|| "rust 1.99".to_string()),
+        build_date: unity.then(|| "Nov 13, 2026".to_string()),
     }
 }
 
@@ -869,6 +879,14 @@ fn toolchain_vm(tools: Vec<ToolCardVm>) -> ToolchainVm {
         updates,
         auth_attention,
         job_running: false,
+        unity_update_flow: update_flow_idle(),
+        license: LoadState::Ready(LicenseVm::Ready {
+            active: true,
+            licenses: vec![LicenseRowVm {
+                product: "Unity Pro".to_string(),
+                kind: "subscription".to_string(),
+            }],
+        }),
     }
 }
 
@@ -886,11 +904,7 @@ fn toolchain_one_missing() -> ViewModel {
     let mut tools = tool_cards();
     tools[1].identity = LoadState::Ready(ToolIdentityVm {
         installed: false,
-        path: None,
-        version: None,
-        channel: None,
-        detail: None,
-        version_error: None,
+        ..Default::default()
     });
     tools[1].install_command =
         Some("curl -fsSL https://jb.gg/youtrack-cli/install | bash".to_string());
@@ -913,7 +927,19 @@ fn toolchain_update_available() -> ViewModel {
     tools[2].update = available_update("2.106.0", "2.106.1");
     tools[2].release_url = Some("https://github.com/cli/cli/releases".to_string());
 
-    base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
+    let mut vm = base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)));
+    vm.shell.update_available = true;
+    vm
+}
+
+fn toolchain_unity_flow() -> ViewModel {
+    let mut vm = toolchain();
+    if let PageVm::Toolchain(toolchain) = &mut vm.page {
+        toolchain.unity_update_flow = update_flow_ready();
+        toolchain.tools[0].update = available_update("1.0.0-beta.17", "1.0.0-beta.18");
+    }
+    vm.shell.update_available = true;
+    vm
 }
 
 fn toolchain_up_to_date_release_link() -> ViewModel {

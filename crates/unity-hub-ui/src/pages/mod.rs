@@ -3,6 +3,7 @@ use iced::Element;
 use unity_hub_model::{PageVm, UiAction};
 
 pub mod changelog;
+pub mod cli_update;
 pub mod diagnostics;
 pub mod editors;
 pub mod overview;

@@ -80,8 +80,27 @@ impl Toolchain {
 
     /// The tool's own answer to "is there a newer release".
     pub fn update(&self, kind: ToolKind) -> Result<ToolUpdate, UnityError> {
+        self.update_on(kind, None)
+    }
+
+    /// Like [`Self::update`], with an explicit Unity channel (the update-flow
+    /// channel selector) when one is given.
+    pub fn update_on(
+        &self,
+        kind: ToolKind,
+        channel: Option<&str>,
+    ) -> Result<ToolUpdate, UnityError> {
         match kind {
-            ToolKind::Unity => self.unity_update(),
+            ToolKind::Unity => {
+                let installed = if channel.is_some() {
+                    None
+                } else {
+                    self.identity(ToolKind::Unity).channel
+                };
+                let channel = unity_update_channel(channel, installed);
+                let info = self.unity.self_update_check_on(channel.as_deref())?;
+                Ok(unity_update_from(info))
+            }
             ToolKind::YouTrack => youtrack::update(&ToolCli {
                 name: kind.program_name(),
             }),
@@ -141,6 +160,10 @@ impl Toolchain {
                 channel: None,
                 detail: None,
                 version_error: None,
+                install_path: None,
+                platform: None,
+                runtime: None,
+                build_date: None,
             };
         };
         let mut identity = ToolIdentity {
@@ -151,6 +174,10 @@ impl Toolchain {
             channel: None,
             detail: None,
             version_error: None,
+            install_path: None,
+            platform: None,
+            runtime: None,
+            build_date: None,
         };
         // A failed version probe describes an installed tool, not a missing
         // one; the error is kept for the card instead.
@@ -159,13 +186,6 @@ impl Toolchain {
             Err(error) => identity.version_error = Some(error),
         }
         identity
-    }
-
-    /// `unity self-update --check`, on the channel the installed CLI runs.
-    fn unity_update(&self) -> Result<ToolUpdate, UnityError> {
-        let channel = self.identity(ToolKind::Unity).channel;
-        let info = self.unity.self_update_check_on(channel.as_deref())?;
-        Ok(unity_update_from(info))
     }
 
     /// The newest `cli/cli` release against the installed `gh`.
@@ -278,12 +298,28 @@ impl Toolchain {
 /// version-probe failure: the first is `installed: false` with the error,
 /// the second keeps `installed: true` and moves the error here.
 fn unity_identity_from(status: CliStatus, kind: ToolKind) -> ToolIdentity {
-    let (version, channel) = match status.version {
-        Some(cli_version) => (
-            Some(cli_version.version),
-            (!cli_version.channel.is_empty()).then_some(cli_version.channel),
-        ),
-        None => (None, None),
+    let (version, channel, platform, runtime, build_date) = match status.version {
+        Some(cli_version) => {
+            let platform = match (
+                cli_version.platform.trim().is_empty(),
+                cli_version.arch.trim().is_empty(),
+            ) {
+                (true, true) => None,
+                (false, true) => Some(cli_version.platform.clone()),
+                (true, false) => Some(cli_version.arch.clone()),
+                (false, false) => Some(format!("{} {}", cli_version.platform, cli_version.arch)),
+            };
+            (
+                Some(cli_version.version),
+                (!cli_version.channel.is_empty()).then_some(cli_version.channel),
+                platform,
+                cli_version.runtime.filter(|value| !value.trim().is_empty()),
+                cli_version
+                    .build_date
+                    .filter(|value| !value.trim().is_empty()),
+            )
+        }
+        None => (None, None, None, None, None),
     };
     ToolIdentity {
         kind,
@@ -293,7 +329,19 @@ fn unity_identity_from(status: CliStatus, kind: ToolKind) -> ToolIdentity {
         channel,
         detail: status.path_source,
         version_error: status.error,
+        install_path: status.install_path,
+        platform,
+        runtime,
+        build_date,
     }
+}
+
+fn unity_update_channel(explicit: Option<&str>, installed: Option<String>) -> Option<String> {
+    explicit
+        .map(str::trim)
+        .filter(|channel| !channel.is_empty())
+        .map(str::to_string)
+        .or(installed)
 }
 
 /// Maps `unity auth status` onto the shared account list.
@@ -560,6 +608,49 @@ mod tests {
         assert_eq!(
             unity_identity_from(unchanneled, ToolKind::Unity).channel,
             None
+        );
+    }
+
+    #[test]
+    fn unity_identity_carries_the_full_cli_details_and_explicit_update_channel() {
+        let status = CliStatus {
+            installed: true,
+            path: Some("/usr/local/bin/unity".into()),
+            path_source: Some("PATH".into()),
+            install_path: Some("/home/ada/Unity/Editors".into()),
+            version: Some(CliVersion {
+                version: "1.2.0".into(),
+                channel: "stable".into(),
+                platform: "linux".into(),
+                arch: "x86_64".into(),
+                runtime: Some("rust 1.99".into()),
+                build_date: Some("2026-11-13T00:00:00Z".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let identity = unity_identity_from(status, ToolKind::Unity);
+        assert_eq!(
+            identity.install_path.as_deref(),
+            Some("/home/ada/Unity/Editors")
+        );
+        assert_eq!(identity.platform.as_deref(), Some("linux x86_64"));
+        assert_eq!(identity.runtime.as_deref(), Some("rust 1.99"));
+        assert_eq!(identity.build_date.as_deref(), Some("2026-11-13T00:00:00Z"));
+
+        let missing = unity_identity_from(CliStatus::default(), ToolKind::Unity);
+        assert!(missing.install_path.is_none());
+        assert!(missing.platform.is_none());
+        assert!(missing.runtime.is_none());
+        assert!(missing.build_date.is_none());
+
+        assert_eq!(
+            unity_update_channel(Some("beta"), Some("stable".into())).as_deref(),
+            Some("beta")
+        );
+        assert_eq!(
+            unity_update_channel(None, Some("stable".into())).as_deref(),
+            Some("stable")
         );
     }
 

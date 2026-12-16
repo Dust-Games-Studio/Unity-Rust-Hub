@@ -3,8 +3,8 @@ use iced::widget::{column, container, row, space};
 use iced::{Center, Element, Fill};
 
 use unity_hub_model::{
-    LoadState, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolCardVm, ToolId, ToolIdentityVm,
-    ToolUpdateInfoVm, ToolchainVm, UiAction,
+    CliUpdateFlowVm, LicenseVm, LoadState, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolCardVm, ToolId,
+    ToolIdentityVm, ToolUpdateInfoVm, ToolchainVm, UiAction,
 };
 
 use crate::components::{
@@ -55,12 +55,14 @@ fn summary(vm: &ToolchainVm) -> Element<'_, UiAction> {
 fn cards(vm: &ToolchainVm) -> Element<'_, UiAction> {
     let mut cards = column![].spacing(spacing::SECTION).width(Fill);
     for tool in &vm.tools {
-        cards = cards.push(tool_card(tool, vm.job_running));
+        cards = cards.push(tool_card(tool, vm));
     }
     cards.boxed()
 }
 
-fn tool_card<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, UiAction> {
+fn tool_card<'a>(tool: &'a ToolCardVm, vm: &'a ToolchainVm) -> Element<'a, UiAction> {
+    let job_running = vm.job_running;
+    let is_unity = tool.id == ToolId::Unity;
     // The spec's missing state is the whole answer for the card: no update
     // or sign-in row exists for a tool the machine does not have, so the
     // install hint is the card's only content below the summary.
@@ -78,9 +80,17 @@ fn tool_card<'a>(tool: &'a ToolCardVm, job_running: bool) -> Element<'a, UiActio
     body = body.push(identity_section(tool));
     if !missing {
         body = body.push(divider());
-        body = body.push(update_section(tool, job_running));
+        if is_unity {
+            body = body.push(unity_update_section(tool, &vm.unity_update_flow));
+        } else {
+            body = body.push(update_section(tool, job_running));
+        }
         body = body.push(divider());
         body = body.push(auth_section(tool));
+        if is_unity {
+            body = body.push(divider());
+            body = body.push(license_section(&vm.license));
+        }
     }
 
     card_with(tool.name.as_str(), trailing(tool), body.boxed())
@@ -161,10 +171,55 @@ fn identity_ready<'a>(tool: &'a ToolCardVm, identity: &'a ToolIdentityVm) -> Ele
         .spacing(12)
         .width(Fill);
 
-        if let Some(command) = &tool.install_command {
+        if tool.id == ToolId::Unity {
+            body = body.push(
+                button("Install Unity CLI", ButtonKind::Primary)
+                    .on_press(UiAction::OpenInstallCli)
+                    .boxed(),
+            );
+        } else if let Some(command) = &tool.install_command {
             body = body.push(install_command_row(command));
         }
 
+        return body.boxed();
+    }
+
+    if tool.id == ToolId::Unity {
+        let version = identity.version.as_deref().unwrap_or("Not reported");
+        let channel = identity.channel.as_deref().unwrap_or("Not reported");
+        let platform = identity.platform.as_deref().unwrap_or("Not reported");
+        let runtime = identity.runtime.as_deref().unwrap_or("Not reported");
+        let executable = identity.path.as_deref().unwrap_or("Not reported");
+        let resolved_via = identity.detail.as_deref().unwrap_or("Not reported");
+        let install_path = identity.install_path.as_deref().unwrap_or("Not reported");
+        let build_date = identity.build_date.as_deref().unwrap_or("Not reported");
+        let mut body = column![
+            row![
+                detail_column("Version", version),
+                detail_column("Channel", channel),
+            ]
+            .spacing(24),
+            row![
+                detail_column("Platform", platform),
+                detail_column("Runtime", runtime),
+            ]
+            .spacing(24),
+            row![
+                detail_mono("Executable", executable),
+                detail_column("Resolved via", resolved_via),
+            ]
+            .spacing(24),
+            row![
+                detail_mono("Editor install path", install_path),
+                detail_column("Build date", build_date),
+            ]
+            .spacing(24),
+        ]
+        .spacing(14)
+        .width(Fill);
+        if let Some(error) = &identity.version_error {
+            body = body.push(error_text(error));
+        }
         return body.boxed();
     }
 
@@ -302,6 +357,129 @@ fn update_ready<'a>(
     }
 
     line.boxed()
+}
+
+fn unity_update_section<'a>(
+    tool: &'a ToolCardVm,
+    flow: &'a CliUpdateFlowVm,
+) -> Element<'a, UiAction> {
+    let status: Element<'a, UiAction> = match &tool.update.state {
+        LoadState::Idle => hint("The update check has not run yet."),
+        LoadState::Loading { previous } => match previous {
+            Some(info) => column![loading("Checking for updates…"), update_summary(info)]
+                .spacing(8)
+                .boxed(),
+            None => loading("Checking for updates…"),
+        },
+        LoadState::Failed { error, previous } => {
+            let mut body = column![error_text(error)].spacing(8);
+            if let Some(info) = previous {
+                body = body.push(update_summary(info));
+            }
+            body = body.push(retry_button(tool.id));
+            body.boxed()
+        }
+        LoadState::Ready(info) => update_summary(info),
+    };
+
+    column![caption("Update"), status, super::cli_update::flow(flow),]
+        .spacing(8)
+        .width(Fill)
+        .boxed()
+}
+
+fn update_summary(info: &ToolUpdateInfoVm) -> Element<'static, UiAction> {
+    match info {
+        ToolUpdateInfoVm::UpToDate { latest, .. } => row![
+            badge("Up to date", Tone::Success),
+            text(format!("Latest {latest}"))
+                .size(font::SMALL)
+                .style(theme::muted_text),
+        ]
+        .spacing(10)
+        .align_y(Center)
+        .boxed(),
+        ToolUpdateInfoVm::Available {
+            current, latest, ..
+        } => row![
+            badge("Update available", Tone::Warning),
+            text(format!("{current} → {latest}"))
+                .size(font::SMALL)
+                .font(fonts::mono())
+                .style(theme::muted_text),
+        ]
+        .spacing(10)
+        .align_y(Center)
+        .boxed(),
+    }
+}
+
+fn license_section<'a>(license: &'a LoadState<LicenseVm>) -> Element<'a, UiAction> {
+    let mut body = column![caption("License")].spacing(8).width(Fill);
+    match license {
+        LoadState::Idle => {
+            body = body.push(hint("The license state has not been read yet."));
+        }
+        LoadState::Loading { previous } => {
+            body = body.push(loading("Reading license state…"));
+            if let Some(previous) = previous {
+                body = body.push(license_ready(previous));
+            }
+        }
+        LoadState::Failed { error, previous } => {
+            body = body.push(error_text(error));
+            if let Some(previous) = previous {
+                body = body.push(license_ready(previous));
+            }
+        }
+        LoadState::Ready(license) => {
+            body = body.push(license_ready(license));
+        }
+    }
+    body.boxed()
+}
+
+fn license_ready<'a>(license: &'a LicenseVm) -> Element<'a, UiAction> {
+    match license {
+        LicenseVm::Idle => hint("The license state has not been read yet."),
+        LicenseVm::Failed(error) => hint(format!("License unavailable: {}", error.message)),
+        LicenseVm::Ready { active, licenses } => {
+            let mut body = column![row![
+                text("Licenses")
+                    .size(font::SMALL)
+                    .style(theme::faint_text)
+                    .width(Fill),
+                if *active {
+                    status_label("active", Tone::Success)
+                } else {
+                    status_label("inactive", Tone::Danger)
+                },
+            ]
+            .align_y(Center)
+            .width(Fill)]
+            .spacing(6)
+            .width(Fill);
+            if licenses.is_empty() {
+                body = body.push(hint("No licenses reported."));
+            } else {
+                for row in licenses {
+                    body = body.push(
+                        row![
+                            text(row.product.as_str())
+                                .size(font::BODY_LARGE)
+                                .font(fonts::medium())
+                                .width(Fill),
+                            badge(row.kind.clone(), Tone::Neutral),
+                        ]
+                        .spacing(8)
+                        .align_y(Center)
+                        .boxed(),
+                    );
+                }
+            }
+            body.boxed()
+        }
+    }
 }
 
 fn auth_section<'a>(tool: &'a ToolCardVm) -> Element<'a, UiAction> {

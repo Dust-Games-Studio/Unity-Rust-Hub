@@ -257,8 +257,10 @@ pub struct ShellVm {
     /// How many entries are still unread.
     pub unread: u32,
     pub rail_open: bool,
-    /// The newest entry, shown inline above the page content until it expires.
+    /// The newest entry, shown as a transient bottom-right overlay.
     pub toast: Option<ToastVm>,
+    /// True when any Toolchain card reported an update.
+    pub update_available: bool,
 }
 
 // One snapshot exists per frame, so the variant size gap costs nothing worth
@@ -447,6 +449,10 @@ pub struct ToolchainVm {
     /// A running job disables every mutation control; the job card owns
     /// Cancel.
     pub job_running: bool,
+    /// The Unity CLI self-update surface shown inline in the Unity card.
+    pub unity_update_flow: CliUpdateFlowVm,
+    /// The Unity CLI license state, shown with its sign-in rows.
+    pub license: LoadState<LicenseVm>,
 }
 
 /// One tool card: identity, update state, and configured accounts.
@@ -477,7 +483,7 @@ pub struct ToolCardVm {
 /// error (the Unity identity is the CLI's own status read, which reports
 /// both facts at once). A failed version probe of an installed CLI keeps
 /// `installed` true and lands in `version_error`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ToolIdentityVm {
     pub installed: bool,
     pub path: Option<String>,
@@ -485,6 +491,11 @@ pub struct ToolIdentityVm {
     pub channel: Option<String>,
     pub detail: Option<String>,
     pub version_error: Option<UiError>,
+    /// Unity CLI details not reported by the companion CLIs.
+    pub install_path: Option<String>,
+    pub platform: Option<String>,
+    pub runtime: Option<String>,
+    pub build_date: Option<String>,
 }
 
 /// The card's update row.

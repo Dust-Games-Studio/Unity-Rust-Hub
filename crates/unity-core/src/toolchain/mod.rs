@@ -32,6 +32,10 @@ pub struct ToolIdentity {
     pub channel: Option<String>,
     pub detail: Option<String>,
     pub version_error: Option<UnityError>,
+    pub install_path: Option<String>,
+    pub platform: Option<String>,
+    pub runtime: Option<String>,
+    pub build_date: Option<String>,
 }
 
 /// The result of a tool's own update check.

@@ -1132,6 +1132,7 @@ pub enum Message {
     VerifyLoaded(Result<EditorVerifyRead, UnityError>),
     ToolIdentityLoaded(ToolId, Result<ToolIdentity, UnityError>),
     ToolNetworkLoaded(ToolId, Result<ToolNetworkRead, UnityError>),
+    UnityUpdateLoaded(Result<ToolUpdate, UnityError>),
     ToolNotesLoaded(ToolId, Result<ToolUpdateRead, UnityError>),
     PollJobs,
     ProjectOpened(Result<(), UnityError>),
@@ -2225,6 +2226,21 @@ impl App {
                 }
                 Task::none()
             }
+            Message::UnityUpdateLoaded(result) => {
+                match result {
+                    Ok(update) => {
+                        self.tool_network[0].update.succeeded(update);
+                        if self.tool_network[0].auth.error.is_none() {
+                            self.clear_retry(ReadKind::ToolNetwork(ToolId::Unity));
+                        }
+                    }
+                    Err(error) => {
+                        self.tool_network[0].update.failed(error);
+                        self.note_read_failed(ReadKind::ToolNetwork(ToolId::Unity));
+                    }
+                }
+                Task::none()
+            }
             Message::PollJobs => self.poll_jobs(),
             Message::DismissJob => {
                 self.active_job = None;
@@ -2398,10 +2414,14 @@ impl App {
             Message::CliUpdateChannelChanged(channel) => {
                 self.update_channel_touched = true;
                 self.apply_update_channel(channel.clone());
-                // The badge must describe the selected channel, not whichever
-                // channel the CLI happens to track by default.
-                self.update.begin();
-                load_update_on(self.cli.clone(), Some(channel))
+                // The card's update check must describe the selected channel,
+                // not whichever channel the CLI happens to track by default.
+                self.tool_network[0].update.begin();
+                let toolchain = self.toolchain.clone();
+                Task::perform(
+                    run_blocking(move || toolchain.update_on(ToolKind::Unity, Some(&channel))),
+                    Message::UnityUpdateLoaded,
+                )
             }
             Message::CliUpdateTargetChanged(target) => {
                 self.update_target = target;
@@ -4961,6 +4981,10 @@ impl App {
                 tasks.push(self.load_tool_network(tool));
             }
         }
+        if self.license.should_start(force) {
+            self.license.begin();
+            tasks.push(load_license(self.cli.clone()));
+        }
         Task::batch(tasks)
     }
 
@@ -4975,6 +4999,10 @@ impl App {
         }
         if self.tool_network[index].should_start(true) {
             tasks.push(self.load_tool_network(tool));
+        }
+        if tool == ToolId::Unity && self.license.should_start(true) {
+            self.license.begin();
+            tasks.push(load_license(self.cli.clone()));
         }
         Task::batch(tasks)
     }
@@ -5015,7 +5043,7 @@ impl App {
         Task::perform(
             run_blocking(move || {
                 let auth = toolchain.auth(kind);
-                let update = toolchain.update(kind);
+                let update = toolchain.update_on(kind, None);
                 Ok(ToolNetworkRead { auth, update })
             }),
             move |result| Message::ToolNetworkLoaded(tool, result),
@@ -5229,6 +5257,21 @@ impl App {
             updates,
             auth_attention,
             job_running,
+            unity_update_flow: self.cli_update_flow_vm(),
+            license: self.load_state(ReadKind::License, &self.license, |license| {
+                LicenseVm::Ready {
+                    active: license.active,
+                    licenses: license
+                        .licenses
+                        .iter()
+                        .take(4)
+                        .map(|license| LicenseRowVm {
+                            product: license.product.clone(),
+                            kind: license.kind.clone(),
+                        })
+                        .collect(),
+                }
+            }),
         }
     }
 
@@ -5248,6 +5291,13 @@ impl App {
                 version_error: identity.version_error.as_ref().map(|error| {
                     self.ui_error(error, ErrorContext::Read(ReadKind::ToolIdentity(tool)))
                 }),
+                install_path: identity.install_path.clone(),
+                platform: identity.platform.clone(),
+                runtime: identity.runtime.clone(),
+                build_date: identity
+                    .build_date
+                    .as_deref()
+                    .map(|value| format_iso(Some(value))),
             },
         );
         let update = {
@@ -5287,13 +5337,14 @@ impl App {
         // The install hint exists only for a tool the machine does not have;
         // an installed tool never shows an install command.
         let install_command = match self.tool_identity[index].data.as_ref() {
-            Some(identity) if !identity.installed => Some(match tool {
-                ToolId::Unity => "Install the Unity CLI from the Overview screen.".to_string(),
+            Some(identity) if !identity.installed => match tool {
+                // Unity's missing card carries the Install Unity CLI button.
+                ToolId::Unity => None,
                 ToolId::YouTrack => {
-                    "curl -fsSL https://jb.gg/youtrack-cli/install | bash".to_string()
+                    Some("curl -fsSL https://jb.gg/youtrack-cli/install | bash".to_string())
                 }
-                ToolId::GitHub => "https://github.com/cli/cli#installation".to_string(),
-            }),
+                ToolId::GitHub => Some("https://github.com/cli/cli#installation".to_string()),
+            },
             _ => None,
         };
         let (summary, sign_in_command) = match tool {
@@ -5434,6 +5485,12 @@ impl App {
                         message: notice.text.clone(),
                     })
                 }),
+            update_available: self.tool_network.iter().any(|state| {
+                matches!(
+                    state.update.data.as_ref(),
+                    Some(ToolUpdate::Available { .. })
+                )
+            }),
         }
     }
 
@@ -8561,13 +8618,6 @@ fn load_update(cli: UnityCli) -> Task<Message> {
     )
 }
 
-fn load_update_on(cli: UnityCli, channel: Option<String>) -> Task<Message> {
-    Task::perform(
-        run_blocking(move || cli.self_update_check_on(channel.as_deref())),
-        Message::UpdateLoaded,
-    )
-}
-
 fn load_auth(cli: UnityCli) -> Task<Message> {
     Task::perform(run_blocking(move || cli.auth_status()), Message::AuthLoaded)
 }
@@ -8815,6 +8865,10 @@ mod tests {
             channel: None,
             detail: None,
             version_error: None,
+            install_path: None,
+            platform: None,
+            runtime: None,
+            build_date: None,
         }
     }
 
@@ -8827,6 +8881,10 @@ mod tests {
             channel: None,
             detail: None,
             version_error: None,
+            install_path: None,
+            platform: None,
+            runtime: None,
+            build_date: None,
         }
     }
 
@@ -9099,6 +9157,10 @@ mod tests {
             channel: None,
             detail: None,
             version_error: None,
+            install_path: None,
+            platform: None,
+            runtime: None,
+            build_date: None,
         });
         app.tool_network[kind.index()].update.data = Some(ToolUpdate::UpToDate {
             latest: version.to_string(),
@@ -9125,6 +9187,10 @@ mod tests {
             channel: None,
             detail: None,
             version_error: None,
+            install_path: None,
+            platform: None,
+            runtime: None,
+            build_date: None,
         });
         app.tool_network[kind.index()].update.data = Some(ToolUpdate::Available {
             current: current.to_string(),
@@ -12785,5 +12851,75 @@ mod tests {
         );
 
         assert!(app.skill_rows.loading);
+    }
+    #[test]
+    fn toolchain_vm_exposes_unity_details_update_flow_and_license() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.update_target = "1.0.0-beta.18".to_string();
+        app.update_changelog.data = Some(unity_core::models::RawChangelog {
+            version: "1.0.0-beta.18".to_string(),
+            changelog: "notes".to_string(),
+        });
+        app.license.data = Some(LicenseStatus {
+            active: true,
+            licenses: vec![unity_core::models::License {
+                product: "Unity Pro".to_string(),
+                kind: "subscription".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        app.tool_identity[0].data = Some(ToolIdentity {
+            kind: ToolKind::Unity,
+            installed: true,
+            path: Some("/home/ada/.local/bin/unity".to_string()),
+            version: Some("1.0.0-beta.17".to_string()),
+            channel: Some("beta".to_string()),
+            detail: Some("PATH".to_string()),
+            version_error: None,
+            install_path: Some("/home/ada/Unity/Editors".to_string()),
+            platform: Some("linux x86_64".to_string()),
+            runtime: Some("rust 1.99".to_string()),
+            build_date: Some("2026-11-13T00:00:00Z".to_string()),
+        });
+
+        let vm = app.toolchain_vm();
+        let identity = vm.tools[0].identity.data().expect("unity identity");
+        assert_eq!(identity.platform.as_deref(), Some("linux x86_64"));
+        assert_eq!(identity.runtime.as_deref(), Some("rust 1.99"));
+        assert_eq!(identity.build_date.as_deref(), Some("Nov 13, 2026"));
+        assert_eq!(
+            identity.install_path.as_deref(),
+            Some("/home/ada/Unity/Editors")
+        );
+        assert_eq!(vm.unity_update_flow.target_input, "1.0.0-beta.18");
+        assert!(vm.unity_update_flow.can_apply);
+        let license = vm.license.data().expect("license");
+        assert!(matches!(license, LicenseVm::Ready { active: true, .. }));
+    }
+
+    #[test]
+    fn shell_vm_marks_update_available_when_any_tool_has_an_update() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.tool_network[1].update.data = Some(ToolUpdate::Available {
+            current: "2026.1.0".to_string(),
+            latest: "2026.1.1".to_string(),
+            release_url: None,
+        });
+        assert!(app.view_model().shell.update_available);
+
+        app.tool_network[1].update.data = Some(ToolUpdate::UpToDate {
+            latest: "2026.1.1".to_string(),
+            release_url: None,
+        });
+        assert!(!app.view_model().shell.update_available);
+    }
+
+    #[test]
+    fn changing_cli_update_channel_refreshes_unity_tool_update() {
+        let mut app = connected_app("1.0.0-beta.17");
+        let _ = app.update(Message::CliUpdateChannelChanged("stable".to_string()));
+        assert_eq!(app.update_channel, "stable");
+        assert!(app.tool_network[0].update.loading);
     }
 }
