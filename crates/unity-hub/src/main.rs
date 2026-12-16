@@ -41,12 +41,36 @@ fn prefer_native_gpu_backend() {
     }
 }
 
+/// App id the Linux compositor matches against the installed desktop entry and
+/// icon. Flatpak installs both under the manifest id.
+#[cfg(any(target_os = "linux", test))]
+fn linux_application_id_from(flatpak_id: Option<&str>) -> String {
+    flatpak_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .unwrap_or("unity-rust-hub")
+        .to_string()
+}
+
+#[cfg(target_os = "linux")]
+fn linux_application_id() -> String {
+    linux_application_id_from(std::env::var("FLATPAK_ID").ok().as_deref())
+}
+
 fn main() -> iced::Result {
     prefer_native_gpu_backend();
 
     let icon =
         iced::window::icon::from_rgba(include_bytes!("../assets/icon-128.rgba").to_vec(), 128, 128)
             .ok();
+
+    #[cfg(target_os = "linux")]
+    let platform_specific = iced::window::settings::PlatformSpecific {
+        application_id: linux_application_id(),
+        ..Default::default()
+    };
+    #[cfg(not(target_os = "linux"))]
+    let platform_specific = Default::default();
 
     iced::application(Runtime::boot, Runtime::update, Runtime::view)
         .executor::<SmallExecutor>()
@@ -59,8 +83,28 @@ fn main() -> iced::Result {
             size: unity_hub_ui::WINDOW_SIZE,
             min_size: Some(unity_hub_ui::MIN_WINDOW_SIZE),
             icon,
+            platform_specific,
             ..Default::default()
         })
         .centered()
         .run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flatpak_id_uses_the_manifest_app_id() {
+        assert_eq!(
+            linux_application_id_from(Some("io.github.arreme.UnityRustHub")),
+            "io.github.arreme.UnityRustHub"
+        );
+    }
+
+    #[test]
+    fn normal_linux_packaging_uses_the_desktop_slug() {
+        assert_eq!(linux_application_id_from(None), "unity-rust-hub");
+        assert_eq!(linux_application_id_from(Some("   ")), "unity-rust-hub");
+    }
 }
