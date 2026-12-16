@@ -20,7 +20,7 @@ pub struct ProcessMetrics {
 /// compute a CPU percentage. The first sample for a PID therefore reports
 /// `cpu_percent: None` rather than a misleading zero.
 pub struct Sampler {
-    system: System,
+    system: Option<System>,
     primed: HashSet<u32>,
 }
 
@@ -33,7 +33,7 @@ impl Default for Sampler {
 impl Sampler {
     pub fn new() -> Self {
         Self {
-            system: System::new(),
+            system: System::new().ok(),
             primed: HashSet::new(),
         }
     }
@@ -44,13 +44,16 @@ impl Sampler {
             return HashMap::new();
         }
 
+        let Some(system) = self.system.as_mut() else {
+            return HashMap::new();
+        };
+
         let system_pids: Vec<Pid> = pids.iter().copied().map(Pid::from_u32).collect();
-        self.system
-            .refresh_processes(ProcessesToUpdate::Some(&system_pids), true);
+        system.refresh_processes(ProcessesToUpdate::Some(&system_pids), true);
 
         let mut samples = HashMap::new();
         for pid in pids {
-            let Some(process) = self.system.process(Pid::from_u32(*pid)) else {
+            let Some(process) = system.process(Pid::from_u32(*pid)) else {
                 continue;
             };
             samples.insert(
@@ -72,7 +75,7 @@ impl Sampler {
 
     /// Stops sampling; the next enabled sample starts with a fresh system view.
     pub fn reset(&mut self) {
-        self.system = System::new();
+        self.system = System::new().ok();
         self.primed.clear();
     }
 }
