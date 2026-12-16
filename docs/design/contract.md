@@ -263,28 +263,56 @@ fixture when a new state needs review.
 
 ### Skills
 
-- Page header: title/subtitle and Reload (re-reads `gh skill list`).
-- Installed skills card (`gh skill list --json`): one row per installed skill with
-  name, scope badge, version, pinned badge, GitHub source repository (or source
-  URL), agent hosts, path, and a warning badge plus hint when the skill is not from a
-  GitHub repository. Loading, error + Retry, empty, and loaded; a card-level warning
-  names the non-GitHub count and states that update cannot update them and export
-  excludes them.
+- Page header: title/subtitle and Reload (re-reads registered projects plus both
+  scoped `gh skill list` calls).
+- **User skills** card (`gh skill list --scope user`): one row per user-installed
+  skill with name, version, pinned badge, cross-agent or agent-specific badge, GitHub
+  source repository (or source URL), agent hosts, path, a recommendation hint for
+  agent-specific locations (`~/.agents/skills` for cross-agent use), and a warning
+  badge/hint when the skill is not from a GitHub repository. Independent loading,
+  error + Retry, empty, and loaded states with a card-level non-GitHub warning.
+- **Project skills** card (`gh skill list --scope project` from the selected project's
+  Git root): a project picker (registered Projects plus Choose folder…) and selected
+  path/Git-root lines, with notes for no project, a missing folder, or a folder outside
+  Git. It has its own loading, error + Retry, empty, and loaded states; choosing a
+  project resets and reloads only this card. Selection is initialized once at
+  boot/first entry from the launch Git root and persists for the session across
+  navigation, Refresh, and job reloads until the user picks another project.
+- Skill rows for agent-specific locations show **Migrate to .agents** and every row
+  shows **Install to agent…**. Both open the migration dialog; mutation controls are
+  disabled while a job runs.
+- **Migrate or install skill** dialog: shows source name/scope/agents/path and
+  GitHub-vs-local source, target agent picker (`universal` first/default, includes
+  documented gh agent ids), target Project/User segmented control (Project disabled
+  with a note when no selected project Git root exists), `--force` checkbox, exact
+  `gh skill install` command preview, validation/error, and Apply/Cancel. Project and
+  User targets run with the selected Git root or user home as `cwd`.
+- **Confirm old-copy removal** dialog appears only after a successful migration when
+  the old path still validates as a skill directory and the target scope differs or
+  the target agent is absent from the source row's `agent_hosts` (and the old path is
+  not the universal destination). It names the old path and target, defaults to
+  **Keep both**, and deletes only on **Remove old copy** through the guarded removal
+  check (absolute path, regular directory, final component matches skill name,
+  `skills` ancestor, `SKILL.md`, contained under the user/project root, not a symlink
+  or root). Removal errors stay in the dialog.
 - Install from GitHub card: repository (`owner/repo`), optional skill name/path,
-  optional version/pin, optional agent, Project/User scope segmented control (Project
-  needs a detected Git repository root, whose path is shown; otherwise a note explains
-  why and User is selected), `--all` and `--force` checkboxes, validation hints, exact
-  command preview, and Install from GitHub. Disabled while a job runs.
+  optional version/pin, agent picker (default `universal`, hint about `.agents/skills`),
+  Project/User scope segmented control (Project needs the selected project's Git root,
+  whose path is shown; otherwise a note explains why and User is selected), `--all`
+  and `--force` checkboxes, validation hints, exact command preview, and Install from
+  GitHub. Disabled while a job runs.
 - Update installed skills card: Preview updates (`--dry-run`) and Update all buttons,
-  exact command previews, and the note that `gh skill update --all` skips skills
-  without a GitHub source.
-- Export install commands card: copyable `gh skill install` block for every
-  GitHub-backed installed skill (sorted by name; pinned uses `--pin`, unpinned uses
-  `skill@version`, agent is the lexicographically first host, shell-quoted as needed),
-  included count, skipped non-GitHub names, and warnings for pinned skills without a
-  recorded version. Empty export shows a hint and no block.
+  exact command previews, the selected project Git root (or user home) working-directory
+  note, and the note that `gh skill update --all` skips skills without a GitHub source.
+- Export install commands card: separate **User skills** and **Project skills**
+  copyable `gh skill install` blocks for GitHub-backed rows in each scope (sorted by
+  name; pinned uses `--pin`, unpinned uses `skill@version`, agent is the
+  lexicographically first host, shell-quoted as needed), included count, per-scope
+  skipped non-GitHub names, warnings for pinned skills without a recorded version, and
+  empty hints (including select-a-project for project export).
 - Running a skill job disables mutation controls; the shell job card owns progress,
-  the log, and Cancel. Completion reloads the installed list.
+  the log, and Cancel. Completion reloads both skill lists; migration completion may
+  open the removal confirmation instead of deleting automatically.
 
 ### Diagnostics
 
@@ -631,50 +659,99 @@ Gallery fixtures: `Diagnostics`, `Diagnostics · not loaded`,
 
 `SkillsVm` is the read-first surface for agent skills managed through `gh skill`:
 
-- `skills: LoadState<Vec<SkillRowVm>>` — `SkillRowVm { name, scope, version, pinned,
-  path, source_url, repository, github_backed, agent_hosts, warning }` mapped from
-  `GhSkill` (`gh skill list --json skillName,sourceURL,scope,pinned,path,version,agentHosts`).
-  `repository` is the normalized `owner/repo` when `source_url` parses as a GitHub
-  repository; otherwise `github_backed` is false and `warning` explains that update
-  cannot update it and export excludes it.
+- `user_skills: LoadState<Vec<SkillRowVm>>` and
+  `project_skills: LoadState<Vec<SkillRowVm>>` — independent reads for
+  `gh skill list --scope user` and `gh skill list --scope project` (project list uses
+  the selected project's Git root as `cwd`; no Git root leaves it Idle/empty).
+  `SkillRowVm { name, scope, scope_kind, version, pinned, path, source_url,
+  repository, github_backed, agent_hosts, cross_agent, migration_hint, warning }`
+  maps from `GhSkill` (`gh skill list --json
+  skillName,sourceURL,scope,pinned,path,version,agentHosts`). `repository` is the
+  normalized `owner/repo` when `source_url` parses as a GitHub repository; otherwise
+  `github_backed` is false and `warning` explains that update cannot update it and
+  export excludes it. `cross_agent` is true for paths containing `.agents/skills`;
+  agent-specific rows carry a scope-specific `migration_hint` recommending `.agents`.
+- `project: SkillProjectVm { options, selected_path, selected_label, git_root, note }`
+  — registered Projects plus a custom selected folder (`SkillProjectOptionVm { path,
+  label, git_root, registered }`). Selection is initialized once at boot from
+  `git_repo_root_context()` and persists for the session across navigation, Refresh,
+  and job reloads; choosing a folder validates it is a directory, resolves
+  `git_repo_root`, resets only `project_skills`, and reloads its read.
 - `install: SkillInstallFormVm { repository, repository_error, skill, skill_error,
-  version, version_error, agent, agent_error, scope, project_scope_available,
-  project_scope_path, project_scope_note, all, force, command, can_install }`.
-  `SkillScopeVm` is `Project | User`; Project is available only when the controller
-  found a `.git` directory or file walking up from the process working directory,
-  which also becomes the commands' `cwd`. Validation uses
+  version, version_error, agent, agent_options, agent_error, scope,
+  project_scope_available, project_scope_path, project_scope_note, all, force,
+  command, can_install }`. `agent_options` is `gh_skill::supported_agents()` with
+  `universal` first; the default agent is `universal`. `SkillScopeVm` is
+  `Project | User`; Project is available only when the selected project resolves to a
+  Git root, which becomes the install/update `cwd`; no selected Git root makes Project
+  unavailable with a note and selects User. Validation uses
   `validate_github_repository`, `validate_gh_skill_token`, `validate_gh_skill_version`,
   and `validate_gh_skill_agent`; a skill name or `--all` is required.
-- `export: SkillExportVm { command, included, skipped, warnings }` — copyable install
-  commands for all GitHub-backed rows (sorted by name). Pinned rows with a version use
-  `--pin <version>`; unpinned rows with a version use `skill@version`; a pinned row
-  without a version exports bare `skill` and adds a warning. Tokens are shell-quoted
-  with single quotes when they contain characters outside `[A-Za-z0-9._/@:+-]`.
-- `update_command`, `update_dry_run_command`, `job_running` — exact `gh skill update
-  --all [--dry-run] [--force]` previews and the shared mutation gate.
+- `user_export` / `project_export: SkillExportVm { command, included, skipped,
+  warnings }` — separate copyable install commands for each scope's GitHub-backed rows
+  (sorted by name). Pinned rows with a version use `--pin <version>`; unpinned rows
+  with a version use `skill@version`; a pinned row without a version exports bare
+  `skill` and adds a warning. Tokens are shell-quoted with single quotes when they
+  contain characters outside `[A-Za-z0-9._/@:+-]`.
+- `update_command`, `update_dry_run_command`, `update_cwd_note`, `job_running` — exact
+  `gh skill update --all [--dry-run] [--force]` previews, the working directory
+  (selected project Git root or user home), and the shared mutation gate.
+
+Modal VMs:
+
+- `ModalVm::SkillMigration(Box<SkillMigrationVm>)` — `source_name, source_path,
+  source_scope, source_agents, github_backed, repository, version, pinned, agent,
+  agent_options, scope, project_scope_available, project_scope_path,
+  project_scope_note, force, command, can_apply, job_running, error`.
+  `can_apply` requires a valid migration command and no running job; Project target
+  requires a selected Git root.
+- `ModalVm::ConfirmSkillRemoval(Box<ConfirmSkillRemovalVm>)` — `skill_name,
+  source_path, target_agent, target_scope, can_remove, job_running, error`.
 
 Adapter surface (`unity-core::toolchain::gh_skill`):
 
-- `list(&ToolCli, cwd)` runs `gh skill list --json ...` with prompts and the update
-  notifier disabled; missing `gh` maps to `CLI_NOT_FOUND`, non-zero exit to
-  `GH_SKILL_LIST_FAILED` with stderr detail, invalid JSON to `UNEXPECTED_OUTPUT`.
-- `install_spec`/`update_spec` build argv through `ToolCli`/`CommandSpec` (never a
-  shell) with `GH_PROMPT_DISABLED` and `GH_NO_UPDATE_NOTIFIER`; installs run as
-  streamed `gh-skill-install` jobs, updates as `gh-skill-update` jobs, both through
-  `JobManager`. Completion reloads the list; there is no structured outcome table,
-  the job card log carries the CLI's output and completion raises the normal notice.
+- `list_scoped(&ToolCli, Option<GhSkillScope>, cwd)` runs scoped
+  `gh skill list [--scope user|project] --json ...` with prompts and the update
+  notifier disabled; `list` remains the unscoped wrapper. Missing `gh` maps to
+  `CLI_NOT_FOUND`, non-zero exit to `GH_SKILL_LIST_FAILED` with stderr detail,
+  invalid JSON to `UNEXPECTED_OUTPUT`.
+- `SUPPORTED_AGENTS`/`supported_agents()` carry the documented `--agent` ids with
+  `universal` first. `migration_args`/`migration_spec` build `gh skill install` argv
+  (never a shell) for GitHub sources (`owner/repo skill@version`, or `--pin <version>`
+  for pinned rows) or local directories (`<path> <skill> --from-local`, requiring an
+  existing directory with `SKILL.md`), with optional `--agent`, `--scope`, `--force`
+  and the same gh env.
+- `install_spec`/`update_spec` build argv through `ToolCli`/`CommandSpec`. Installs,
+  updates, and migrations run as streamed `gh-skill-install`, `gh-skill-update`, and
+  `gh-skill-migrate` jobs through `JobManager`. Completion reloads both scoped lists;
+  there is no structured outcome table, the job card log carries the CLI output and
+  completion raises the normal notice.
+- Removal after migration is a controller filesystem action:
+  `skills::remove_skill_directory(skill_name, path, allowed_roots)` validates the
+  skill name/final component, absolute real directory (not symlink), `skills` ancestor,
+  regular `SKILL.md`, and containment under an allowed root before `remove_dir_all`;
+  failures use code `SKILL_REMOVE_FAILED` with detail. It runs only on explicit
+  `ConfirmSkillRemoval`; `KeepSkillRemoval` closes without deleting.
 - Validators live in `unity-core::versions`; the old `unity skill` adapter surface was
   removed.
 
 Actions: `SkillRepositoryChanged(String)`, `SkillNameChanged(String)`,
 `SkillVersionChanged(String)`, `SkillAgentChanged(String)`,
 `SkillScopeChanged(SkillScopeVm)`, `SkillAllToggled(bool)`, `SkillForceToggled(bool)`,
-`InstallSkillFromRepo`, `PreviewSkillUpdate`, `UpdateSkills`. The list read retry target
-is `read:skill-list`.
+`InstallSkillFromRepo`, `PreviewSkillUpdate`, `UpdateSkills`,
+`SkillProjectSelected(String)`, `ChooseSkillProjectFolder`,
+`OpenSkillMigration { scope, path, migrate_to_agents }`, `CloseSkillMigration`,
+`SkillMigrationAgentChanged(String)`, `SkillMigrationScopeChanged(SkillScopeVm)`,
+`SkillMigrationForceToggled(bool)`, `ApplySkillMigration`, `ConfirmSkillRemoval`,
+`KeepSkillRemoval`. Retry targets are `read:skill-user-list` and
+`read:skill-project-list`; controller messages also cover
+`SkillProjectFolderPicked(Option<PathBuf>)`.
 
 Gallery fixtures: `Skills`, `Skills · empty`, `Skills · installed`,
-`Skills · project scope unavailable`, `Skills · job running`, `Skills · loading`,
-`Skills · error`.
+`Skills · project scope unavailable`, `Skills · no project selected`,
+`Skills · project not a git repo`, `Skills · job running`, `Skills · loading`,
+`Skills · error`, `Modal · skill migration`, `Modal · skill migration (local)`,
+`Modal · confirm skill removal`.
 
 ## Toolchain contract
 

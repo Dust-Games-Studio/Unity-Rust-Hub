@@ -165,18 +165,26 @@ update target.
   in the system monitor are legible in the app. Optional CPU/memory/uptime sampling is
   off by default and only runs while the page is visible; the tree refreshes on the
   page's five-second tick.
-- **Skills** — agent skills managed through the GitHub CLI's `gh skill` surface.
-  The page reads `gh skill list` and lists every installed skill with scope, version,
-  pinned state, source repository, agent hosts, and path. Skills that are not installed
-  from a GitHub repository are visibly warned and called out as not updateable by `gh
-  skill update` and excluded from export. Install from any `owner/repo` with optional
-  skill name/path, version/pin, agent, Project/User scope (Project requires a Git
-  repository context, resolved from the process working directory and shown in the
-  card), `--all`, and `--force`. Preview updates with `gh skill update --all --dry-run`
-  and apply with `gh skill update --all`. **Export install commands** produces a
-  copyable shell block of exact `gh skill install` commands for every GitHub-backed
-  skill, preserving versions/pins, scope, and agent, with warnings for anything it
-  cannot reproduce. Installed skills are re-read after every job.
+- **Skills** — agent skills managed through the GitHub CLI's `gh skill` surface,
+  split into separate **User skills** and **Project skills** cards with independent
+  loading/error/Retry/empty states. Pick a project from your registered Projects or
+  choose any folder; project reads use the folder's Git root, and the selection stays
+  for the session until you change it. Rows show version, pinned state, cross-agent
+  vs agent-specific location, source repository, agent hosts, and path. Skills not
+  installed from a GitHub repository are visibly warned and excluded from update/export.
+  Agent-specific rows recommend migrating to the cross-agent `.agents/skills` folder
+  (`universal` agent) and offer **Migrate to .agents** / **Install to agent…** dialogs
+  with agent and scope pickers, `--force`, and an exact `gh skill install` preview.
+  After a successful migration the old copy is kept until you explicitly confirm
+  **Remove old copy** (guarded filesystem removal limited to validated skill directories
+  under your home or selected project root). Install from any `owner/repo` with optional
+  skill name/path, version/pin, agent picker (defaults to `universal`), Project/User
+  scope (Project requires the selected project's Git root), `--all`, and `--force`.
+  Preview updates with `gh skill update --all --dry-run` and apply with `gh skill
+  update --all`. **Export install commands** produces separate copyable User and
+  Project blocks of exact `gh skill install` commands for GitHub-backed skills,
+  preserving versions/pins, scope, and agent, with warnings for anything it cannot
+  reproduce. Installed skills are re-read after every job.
 - **Changelog** — `unity changelog` rendered as sections with readable bullet points, a
   focused heuristic for **possible breaking changes**, and a raw Markdown view. Every
   entry's backticked command or class is a docs candidate: **Docs** resolves
@@ -283,7 +291,8 @@ UI never builds a `unity` argument, parses a raw CLI envelope, or sees a `UnityE
 - **Unity CLI** — optional at first launch. The Unity CLI card on the Toolchain screen
   installs it.
 - **GitHub CLI (`gh`)** — required for the Skills screen, which uses the preview
-  `gh skill` commands.
+  `gh skill` commands. Project-scope reads/installs resolve their project from the
+  selected folder's Git root.
 - **Linux** — X11 or Wayland client libraries. A typical desktop already has them;
   for a minimal build host install the development packages for
   `libxkbcommon`, `libwayland-client`, and `libX11`/`libxcb`. A working Vulkan or
@@ -694,8 +703,10 @@ Resolution order for the binary:
   Rendering through iced's markdown widget is deferred (OPS-54) until the UI can own
   a persistent parse cache across view rebuilds; the raw changelog view is unformatted.
 - The Skills screen depends on the GitHub CLI's preview `gh skill` command surface
-  (`gh skill list`, `install`, `update`); its output shape may change between gh
-  releases.
+  (`gh skill list --scope ...`, `install`, `install --from-local`, `update`); its
+  output shape may change between gh releases. `gh skill` has no uninstall command,
+  so removing the old copy after a migration is an explicit confirmed app action
+  limited to validated `.agents`/agent skill directories.
 
 ## Documentation
 
