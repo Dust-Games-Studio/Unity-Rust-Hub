@@ -286,51 +286,6 @@ pub const SKILL_CLIENTS: [&str; 11] = [
     "qwen",
 ];
 
-fn skill_client() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,31}$").expect("valid regex"))
-}
-
-/// Validates the optional client positional of `unity skill install`.
-///
-/// The token is a lowercase client id such as `claude-code`. It must never look
-/// like a flag, so an empty value and anything outside the documented shape are
-/// refused before they reach argv.
-pub fn validate_skill_client(input: &str) -> Result<String, UnityError> {
-    let value = input.trim();
-    if value.is_empty() {
-        return Err(UnityError::invalid_input(
-            "Choose an AI client, or install to every supported client.",
-        ));
-    }
-    if !skill_client().is_match(value) {
-        return Err(UnityError::invalid_input(format!(
-            "`{value}` is not a Unity skill client id. Use one of the ids from `unity skill install --list`."
-        )));
-    }
-    Ok(value.to_string())
-}
-
-fn skill_name() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$").expect("valid regex"))
-}
-
-/// Validates `--skill <name>`. An empty field means "every skill the CLI
-/// installs", so it is left out of the command.
-pub fn validate_skill_name(input: &str) -> Result<Option<String>, UnityError> {
-    let value = input.trim();
-    if value.is_empty() {
-        return Ok(None);
-    }
-    if !skill_name().is_match(value) {
-        return Err(UnityError::invalid_input(format!(
-            "`{value}` is not a Unity skill name. Leave it empty to install every skill."
-        )));
-    }
-    Ok(Some(value.to_string()))
-}
-
 /// Validates an `owner/repo` GitHub repository slug for `gh skill install`.
 pub fn validate_github_repository(input: &str) -> Result<String, UnityError> {
     let value = input.trim();
@@ -694,32 +649,6 @@ mod tests {
             assert!(
                 validate_project_name(value).is_err(),
                 "{value} should be rejected"
-            );
-        }
-    }
-
-    #[test]
-    fn validates_skill_clients_and_names() {
-        for client in SKILL_CLIENTS {
-            assert_eq!(validate_skill_client(client).unwrap(), client);
-        }
-        assert!(validate_skill_client(" future-client ").is_ok());
-        for value in ["", "--all", "Claude Code", "claude_code", "$(id)"] {
-            assert!(
-                validate_skill_client(value).is_err(),
-                "{value} must be refused"
-            );
-        }
-
-        assert_eq!(
-            validate_skill_name(" unity-cli ").unwrap().as_deref(),
-            Some("unity-cli")
-        );
-        assert_eq!(validate_skill_name("").unwrap(), None);
-        for value in ["--force", "with space", "slash/name", "$(id)"] {
-            assert!(
-                validate_skill_name(value).is_err(),
-                "{value} must be refused"
             );
         }
     }

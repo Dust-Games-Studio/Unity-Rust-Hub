@@ -23,8 +23,7 @@ pub use docs::{DocsLookup, DocsPage, DocsScope};
 pub use errors::UnityError;
 pub use runner::{
     run_raw_spec, scrub_appimage_env, CommandSpec, DiagnoseTopic, DoctorRead, EditorVerifyRead,
-    Executed, InstallOptions, ModuleInstallOptions, RawOutput, SkillInstallOptions,
-    SkillRefreshOptions, UnityCli,
+    Executed, InstallOptions, ModuleInstallOptions, RawOutput, UnityCli,
 };
 pub use toolchain::{
     AuthState, ToolAccount, ToolAuth, ToolCli, ToolIdentity, ToolKind, ToolRelease, ToolReleaseSet,
