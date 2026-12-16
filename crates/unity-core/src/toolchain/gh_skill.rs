@@ -173,7 +173,16 @@ fn build_spec(
 ) -> Result<CommandSpec, UnityError> {
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut spec = cli
-        .spec(&refs)?
+        .spec(&refs)
+        .map_err(|error| {
+            if error.code == "CLI_NOT_FOUND" {
+                error.with_detail(
+                    "Install the GitHub CLI (`gh`) and make sure it is on PATH; the Skills screen drives the preview `gh skill` commands.",
+                )
+            } else {
+                error
+            }
+        })?
         .with_env("GH_PROMPT_DISABLED", "1")
         .with_env("GH_NO_UPDATE_NOTIFIER", "1");
     if let Some(cwd) = cwd {
@@ -365,5 +374,17 @@ mod tests {
         ] {
             assert_eq!(github_repo_from_source_url(url), None, "{url}");
         }
+    }
+    #[test]
+    fn missing_gh_error_names_the_github_cli() {
+        let cli = ToolCli {
+            name: "unity-rust-hub-missing-gh",
+        };
+        let error = list(&cli, None).expect_err("missing gh must fail");
+        assert_eq!(error.code, "CLI_NOT_FOUND");
+        assert!(error
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("GitHub CLI")));
     }
 }

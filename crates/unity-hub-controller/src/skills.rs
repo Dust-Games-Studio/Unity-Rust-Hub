@@ -2,6 +2,10 @@
 
 use unity_core::models::GhSkill;
 use unity_core::toolchain::gh_skill::github_repo_from_source_url;
+use unity_core::versions::{
+    validate_gh_skill_agent, validate_gh_skill_token, validate_gh_skill_version,
+    validate_github_repository,
+};
 use unity_hub_model::{SkillExportVm, SkillRowVm};
 
 /// Maps one `gh skill list` row into the screen contract, flagging skills
@@ -55,8 +59,30 @@ pub fn export_install_commands(rows: &[SkillRowVm]) -> SkillExportVm {
             skipped.push(row.name.clone());
             continue;
         };
+        let repository = match validate_github_repository(repository) {
+            Ok(repository) => repository,
+            Err(_) => {
+                warnings.push(format!(
+                    "`{}` is not a valid repository; skipped in export.",
+                    row.name
+                ));
+                skipped.push(row.name.clone());
+                continue;
+            }
+        };
+        let skill_name = match validate_gh_skill_token(&row.name) {
+            Ok(Some(skill_name)) => skill_name,
+            _ => {
+                warnings.push(format!(
+                    "`{}` is not a valid skill name; skipped in export.",
+                    row.name
+                ));
+                skipped.push(row.name.clone());
+                continue;
+            }
+        };
         let version = row.version.trim();
-        let mut skill_token = row.name.clone();
+        let mut skill_token = skill_name.clone();
         let mut pin = None;
         if row.pinned {
             if version.is_empty() {
@@ -65,15 +91,31 @@ pub fn export_install_commands(rows: &[SkillRowVm]) -> SkillExportVm {
                     row.name
                 ));
             } else {
+                if validate_gh_skill_version(version).is_err() {
+                    warnings.push(format!(
+                        "`{}` has an invalid version; skipped in export.",
+                        row.name
+                    ));
+                    skipped.push(row.name.clone());
+                    continue;
+                }
                 pin = Some(version);
             }
         } else if !version.is_empty() {
-            skill_token = format!("{skill_token}@{version}");
+            if validate_gh_skill_version(version).is_err() {
+                warnings.push(format!(
+                    "`{}` has an invalid version; skipped in export.",
+                    row.name
+                ));
+                skipped.push(row.name.clone());
+                continue;
+            }
+            skill_token = format!("{skill_name}@{version}");
         }
 
         let mut line = format!(
             "gh skill install {} {}",
-            shell_quote_token(repository),
+            shell_quote_token(&repository),
             shell_quote_token(&skill_token)
         );
         if let Some(pin) = pin {
@@ -92,8 +134,17 @@ pub fn export_install_commands(rows: &[SkillRowVm]) -> SkillExportVm {
             .filter(|host| !host.is_empty())
             .min();
         if let Some(agent) = agent {
-            line.push_str(" --agent ");
-            line.push_str(&shell_quote_token(agent));
+            match validate_gh_skill_agent(agent) {
+                Ok(Some(agent)) => {
+                    line.push_str(" --agent ");
+                    line.push_str(&shell_quote_token(&agent));
+                }
+                Ok(None) => {}
+                Err(_) => warnings.push(format!(
+                    "`{}` has an invalid agent host; the agent flag was omitted.",
+                    row.name
+                )),
+            }
         }
         lines.push(line);
         included += 1;
@@ -110,6 +161,7 @@ pub fn export_install_commands(rows: &[SkillRowVm]) -> SkillExportVm {
 /// Shell-quotes one token for the copyable export block.
 pub fn shell_quote_token(token: &str) -> String {
     let safe = !token.is_empty()
+        && !token.starts_with('-')
         && token.chars().all(|ch| {
             ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '/' | '@' | ':' | '+' | '-')
         });
@@ -230,5 +282,45 @@ mod tests {
         assert_eq!(shell_quote_token("two words"), "'two words'");
         assert_eq!(shell_quote_token("it's"), "'it'\\''s'");
         assert_eq!(shell_quote_token(""), "''");
+    }
+    #[test]
+    fn export_skips_invalid_names_and_option_like_tokens() {
+        let mut option_like = skill_row_vm(&gh_skill(
+            "--all",
+            "https://github.com/cli/cli",
+            "user",
+            "",
+            false,
+            &["opencode"],
+        ));
+        option_like.repository = Some("cli/cli".to_string());
+        option_like.github_backed = true;
+        let mut missing_name = skill_row_vm(&gh_skill(
+            "",
+            "https://github.com/cli/cli",
+            "user",
+            "",
+            false,
+            &["opencode"],
+        ));
+        missing_name.repository = Some("cli/cli".to_string());
+        missing_name.github_backed = true;
+
+        let export = export_install_commands(&[option_like, missing_name]);
+        assert_eq!(export.included, 0);
+        assert!(export.command.is_empty());
+        assert!(export.skipped.iter().any(|name| name == "--all"));
+        assert!(export.skipped.iter().any(|name| name == "unknown skill"));
+        assert_eq!(export.warnings.len(), 2);
+        assert!(export
+            .warnings
+            .iter()
+            .all(|warning| warning.contains("skipped")));
+    }
+
+    #[test]
+    fn shell_quote_token_quotes_leading_dash() {
+        assert_eq!(shell_quote_token("--all"), "'--all'");
+        assert_eq!(shell_quote_token("-x"), "'-x'");
     }
 }

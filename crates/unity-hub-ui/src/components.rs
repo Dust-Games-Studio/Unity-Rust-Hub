@@ -113,6 +113,18 @@ pub fn action_tooltip<'a>(
 
 /// A row of pills where the selected option is filled.
 pub fn segmented<'a>(options: Vec<(String, bool, UiAction)>) -> Element<'a, UiAction> {
+    segmented_maybe(
+        options
+            .into_iter()
+            .map(|(label, selected, action)| (label, selected, Some(action)))
+            .collect(),
+    )
+}
+
+/// A segmented control whose options may be disabled by passing `None`.
+pub fn segmented_maybe<'a>(
+    options: Vec<(String, bool, Option<UiAction>)>,
+) -> Element<'a, UiAction> {
     container(
         row(options
             .into_iter()
@@ -120,7 +132,7 @@ pub fn segmented<'a>(options: Vec<(String, bool, UiAction)>) -> Element<'a, UiAc
                 iced::widget::button(text(label).size(font::SMALL).font(fonts::medium()))
                     .padding([7.0, 14.0])
                     .style(theme::segment(selected))
-                    .on_press(action)
+                    .on_press_maybe(action)
                     .boxed()
             })
             .collect::<Vec<_>>())

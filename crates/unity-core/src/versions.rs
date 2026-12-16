@@ -353,7 +353,7 @@ pub fn validate_gh_skill_agent(input: &str) -> Result<Option<String>, UnityError
     let valid = !value.starts_with('-')
         && value
             .chars()
-            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '-'));
     if !valid {
         return Err(UnityError::invalid_input(format!(
             "`{value}` is not a valid target agent id."
@@ -776,6 +776,10 @@ mod tests {
         assert_eq!(
             validate_gh_skill_agent("opencode").unwrap(),
             Some("opencode".to_string())
+        );
+        assert_eq!(
+            validate_gh_skill_agent("antigravity2.0").unwrap(),
+            Some("antigravity2.0".to_string())
         );
         for value in ["two words", "OpenCode", "bad\nline", "bad_agent"] {
             assert!(

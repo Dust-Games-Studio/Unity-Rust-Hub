@@ -6,7 +6,7 @@ use unity_hub_model::{LoadState, SkillRowVm, SkillScopeVm, SkillsVm, Tone, UiAct
 
 use crate::components::{
     action_tooltip, badge, button, card, card_with, checkbox, command_block, divided, empty,
-    error_text, hint, icon_button, list_row, loading, mono, notice, page_header, segmented,
+    error_text, hint, icon_button, list_row, loading, mono, notice, page_header, segmented_maybe,
     text_input, ButtonKind,
 };
 use crate::fonts;
@@ -150,18 +150,10 @@ fn install_card(vm: &SkillsVm) -> Element<'_, UiAction> {
         install.agent_error.as_deref(),
     );
 
-    let scope_picker = segmented(vec![
-        (
-            SkillScopeVm::Project.label().to_string(),
-            install.scope == SkillScopeVm::Project,
-            UiAction::SkillScopeChanged(SkillScopeVm::Project),
-        ),
-        (
-            SkillScopeVm::User.label().to_string(),
-            install.scope == SkillScopeVm::User,
-            UiAction::SkillScopeChanged(SkillScopeVm::User),
-        ),
-    ]);
+    let scope_picker = segmented_maybe(scope_options(
+        install.scope,
+        install.project_scope_available,
+    ));
 
     let mut scope = column![
         text("Scope").size(font::BODY).style(theme::primary_text),
@@ -220,6 +212,24 @@ fn install_card(vm: &SkillsVm) -> Element<'_, UiAction> {
         .spacing(spacing::SMALL + 2.0)
         .boxed(),
     )
+}
+
+fn scope_options(
+    scope: SkillScopeVm,
+    project_available: bool,
+) -> Vec<(String, bool, Option<UiAction>)> {
+    vec![
+        (
+            SkillScopeVm::Project.label().to_string(),
+            scope == SkillScopeVm::Project,
+            project_available.then_some(UiAction::SkillScopeChanged(SkillScopeVm::Project)),
+        ),
+        (
+            SkillScopeVm::User.label().to_string(),
+            scope == SkillScopeVm::User,
+            Some(UiAction::SkillScopeChanged(SkillScopeVm::User)),
+        ),
+    ]
 }
 
 fn text_field<'a>(
@@ -288,7 +298,7 @@ fn export_card(vm: &SkillsVm) -> Element<'_, UiAction> {
             Tone::Warning,
             icons::TRIANGLE_ALERT,
             text(format!(
-                "Skipped (no GitHub repository): {}",
+                "Skipped (cannot export): {}",
                 vm.export.skipped.join(", ")
             ))
             .size(font::BODY)
@@ -345,5 +355,26 @@ fn path_or_dash(path: &str) -> &str {
         "—"
     } else {
         path
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_scope_option_is_disabled_without_a_git_root() {
+        let unavailable = scope_options(SkillScopeVm::User, false);
+        assert_eq!(unavailable.len(), 2);
+        assert!(
+            unavailable[0].2.is_none(),
+            "Project must not emit a click action without a Git root"
+        );
+        assert!(unavailable[1].1, "User is selected");
+        assert!(unavailable[1].2.is_some());
+
+        let available = scope_options(SkillScopeVm::Project, true);
+        assert!(available[0].1);
+        assert!(available[0].2.is_some());
     }
 }

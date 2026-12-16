@@ -98,7 +98,7 @@ impl UnityError {
             "The Unity CLI (`unity`) was not found on this machine.",
         )
         .with_detail(
-            "Install it from the Overview screen, or set an explicit CLI path in Settings.",
+            "Install it from the Unity CLI card on the Toolchain screen, or set an explicit CLI path in Settings.",
         )
     }
 
@@ -271,7 +271,7 @@ fn code_remediation(code: &str, proxy: Option<&str>) -> Option<ErrorRemediation>
             RemediationKind::SignIn,
             "Sign in",
             Some(
-                "Run `unity auth login` from the Overview screen. This is a Unity sign-in, not a VCS token."
+                "Run `unity auth login` from the Unity CLI card on the Toolchain screen. This is a Unity sign-in, not a VCS token."
                     .to_string(),
             ),
         ),
@@ -821,5 +821,19 @@ mod tests {
         assert!(RemediationKind::Retry.is_retry());
         assert!(!RemediationKind::SignIn.is_retry());
         assert!(!RemediationKind::ShowCommand.is_retry());
+    }
+    #[test]
+    fn cli_not_found_and_sign_in_guidance_point_at_toolchain() {
+        let cli = UnityError::cli_not_found();
+        assert!(cli
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("Toolchain")));
+        let auth = remediation_for(&UnityError::new("AUTH_ERROR", "Denied"), None)
+            .expect("auth remediation");
+        assert!(auth
+            .hint
+            .as_deref()
+            .is_some_and(|hint| hint.contains("Toolchain")));
     }
 }

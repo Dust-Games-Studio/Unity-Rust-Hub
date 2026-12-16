@@ -931,6 +931,10 @@ pub struct App {
     /// The tool and version a running update job claims to leave behind, so
     /// the post-update identity read can confirm the version actually moved.
     pub pending_tool_update: Option<(ToolId, String)>,
+    /// Serial for the latest update request per tool, so a stale in-flight
+    /// network result cannot overwrite a newer channel-specific check.
+    pub tool_update_request: [u64; 3],
+    pub next_tool_request: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -1125,8 +1129,8 @@ pub enum Message {
     PruneLoaded(Result<PruneReport, UnityError>),
     VerifyLoaded(Result<EditorVerifyRead, UnityError>),
     ToolIdentityLoaded(ToolId, Result<ToolIdentity, UnityError>),
-    ToolNetworkLoaded(ToolId, Result<ToolNetworkRead, UnityError>),
-    UnityUpdateLoaded(Result<ToolUpdate, UnityError>),
+    ToolNetworkLoaded(ToolId, u64, Result<ToolNetworkRead, UnityError>),
+    UnityUpdateLoaded(u64, Result<ToolUpdate, UnityError>),
     ToolNotesLoaded(ToolId, Result<ToolUpdateRead, UnityError>),
     PollJobs,
     ProjectOpened(Result<(), UnityError>),
@@ -1436,6 +1440,8 @@ impl App {
             tool_network: std::array::from_fn(|_| ToolNetworkState::default()),
             tool_notes_cache: HashMap::new(),
             pending_tool_update: None,
+            tool_update_request: [0; 3],
+            next_tool_request: 0,
         };
         // The boot status read is the first failing read the user can retry.
         app.retry_targets.insert(
@@ -1683,8 +1689,7 @@ impl App {
                         self.copy_report(command, "Update command copied to the clipboard.")
                     }
                     None => {
-                        self.notice =
-                            Some(Notice::error("There is no update command to copy yet."));
+                        self.set_notice(Notice::error("There is no update command to copy yet."));
                         Task::none()
                     }
                 }
@@ -2159,7 +2164,7 @@ impl App {
                 }
                 Task::none()
             }
-            Message::ToolNetworkLoaded(tool, result) => {
+            Message::ToolNetworkLoaded(tool, request_id, result) => {
                 let index = kind_of(tool).index();
                 // A late answer for a tool the identity read already reported
                 // missing lands here when the pair raced the local probe. The
@@ -2185,23 +2190,32 @@ impl App {
                     Ok(auth) => self.tool_network[index].auth.succeeded(auth),
                     Err(error) => self.tool_network[index].auth.failed(error),
                 }
-                match read.update {
-                    Ok(update) => self.tool_network[index].update.succeeded(update),
-                    Err(error) => self.tool_network[index].update.failed(error),
-                }
-                self.tool_network[index].loading = false;
-                // One retry re-runs the pair, so the target exists only while
-                // at least one half has something to retry for.
-                if self.tool_network[index].auth.error.is_none()
-                    && self.tool_network[index].update.error.is_none()
-                {
-                    self.clear_retry(ReadKind::ToolNetwork(tool));
-                } else {
-                    self.note_read_failed(ReadKind::ToolNetwork(tool));
+                // A channel-specific check may supersede this pair; its own
+                // generation is newer, so ignore the stale update answer while
+                // keeping the auth answer above.
+                let current = self.tool_update_request[index] == request_id;
+                if current {
+                    match read.update {
+                        Ok(update) => self.tool_network[index].update.succeeded(update),
+                        Err(error) => self.tool_network[index].update.failed(error),
+                    }
+                    self.tool_network[index].loading = false;
+                    // One retry re-runs the pair, so the target exists only
+                    // while at least one half has something to retry for.
+                    if self.tool_network[index].auth.error.is_none()
+                        && self.tool_network[index].update.error.is_none()
+                    {
+                        self.clear_retry(ReadKind::ToolNetwork(tool));
+                    } else {
+                        self.note_read_failed(ReadKind::ToolNetwork(tool));
+                    }
                 }
                 Task::none()
             }
-            Message::UnityUpdateLoaded(result) => {
+            Message::UnityUpdateLoaded(request_id, result) => {
+                if self.tool_update_request[0] != request_id {
+                    return Task::none();
+                }
                 match result {
                     Ok(update) => {
                         self.tool_network[0].update.succeeded(update);
@@ -2393,11 +2407,15 @@ impl App {
                 self.apply_update_channel(channel.clone());
                 // The card's update check must describe the selected channel,
                 // not whichever channel the CLI happens to track by default.
+                let request_id = self.next_tool_request.wrapping_add(1);
+                self.next_tool_request = request_id;
+                self.tool_update_request[0] = request_id;
+                self.tool_network[0].loading = false;
                 self.tool_network[0].update.begin();
                 let toolchain = self.toolchain.clone();
                 Task::perform(
                     run_blocking(move || toolchain.update_on(ToolKind::Unity, Some(&channel))),
-                    Message::UnityUpdateLoaded,
+                    move |result| Message::UnityUpdateLoaded(request_id, result),
                 )
             }
             Message::CliUpdateTargetChanged(target) => {
@@ -4010,6 +4028,18 @@ impl App {
             }
             action = self.error_action(&remediation, &context);
         }
+        // Adapter/gh failures on the Skills list have no CLI remediation entry,
+        // but the read has its own retry target; keep the Retry action honest.
+        if action.is_none()
+            && matches!(&context, ErrorContext::Read(kind) if *kind == ReadKind::SkillList)
+            && self.retry_targets.contains_key(ReadKind::SkillList.id())
+        {
+            action = Some(ErrorActionVm {
+                label: "Retry".to_string(),
+                command: None,
+                kind: ErrorActionKind::Retry(ReadKind::SkillList.id().to_string()),
+            });
+        }
 
         UiError {
             code: error.code.clone(),
@@ -4751,21 +4781,16 @@ impl App {
         }
     }
 
-    /// Runs `gh skill install` as a streamed job with the validated form.
-    fn start_skill_install_from_repo(&mut self) -> Task<Message> {
-        if self.job_running() {
-            self.set_notice(Notice::error("Another job is already running."));
-            return Task::none();
-        }
+    /// Builds the validated install options without spawning anything.
+    fn skill_install_options(&self) -> Result<GhSkillInstallOptions, UnityError> {
         let scope = match self.skill_scope {
             SkillScopeVm::Project => GhSkillScope::Project,
             SkillScopeVm::User => GhSkillScope::User,
         };
         if scope == GhSkillScope::Project && self.skill_project_root.is_none() {
-            self.set_notice(Notice::error(
+            return Err(UnityError::invalid_input(
                 "Project scope needs a Git repository context. Launch the Hub from a Git repository or choose User scope.",
             ));
-            return Task::none();
         }
         let options = GhSkillInstallOptions {
             repository: self.skill_repo_input.trim().to_string(),
@@ -4775,6 +4800,27 @@ impl App {
             scope,
             all: self.skill_all,
             force: self.skill_force,
+        };
+        gh_skill::install_args(&options)?;
+        Ok(options)
+    }
+
+    fn skill_update_args(&self, dry_run: bool) -> Vec<String> {
+        gh_skill::update_args(dry_run, self.skill_force)
+    }
+
+    /// Runs `gh skill install` as a streamed job with the validated form.
+    fn start_skill_install_from_repo(&mut self) -> Task<Message> {
+        if self.job_running() {
+            self.set_notice(Notice::error("Another job is already running."));
+            return Task::none();
+        }
+        let options = match self.skill_install_options() {
+            Ok(options) => options,
+            Err(error) => {
+                self.set_notice(Notice::error(error_text(&error)));
+                return Task::none();
+            }
         };
         let cli = ToolCli { name: "gh" };
         match gh_skill::install_spec(&cli, &options, self.skill_project_root.as_deref()) {
@@ -4860,10 +4906,8 @@ impl App {
             && agent_error.is_none();
         let can_install = valid && !job_running;
 
-        let update_command =
-            CommandSpec::new("gh", gh_skill::update_args(false, self.skill_force)).display();
-        let update_dry_run_command =
-            CommandSpec::new("gh", gh_skill::update_args(true, self.skill_force)).display();
+        let update_command = CommandSpec::new("gh", self.skill_update_args(false)).display();
+        let update_dry_run_command = CommandSpec::new("gh", self.skill_update_args(true)).display();
 
         let row_vms = self
             .skill_rows
@@ -4995,20 +5039,32 @@ impl App {
         {
             return Task::none();
         }
+        let kind = kind_of(tool);
+        let request_id = self.next_tool_request.wrapping_add(1);
+        self.next_tool_request = request_id;
+        self.tool_update_request[index] = request_id;
+        let channel = self.tool_network_channel(kind);
         let state = &mut self.tool_network[index];
         state.auth.begin();
         state.update.begin();
         state.loading = true;
         let toolchain = self.toolchain.clone();
-        let kind = kind_of(tool);
         Task::perform(
             run_blocking(move || {
                 let auth = toolchain.auth(kind);
-                let update = toolchain.update_on(kind, None);
+                let update = toolchain.update_on(kind, channel.as_deref());
                 Ok(ToolNetworkRead { auth, update })
             }),
-            move |result| Message::ToolNetworkLoaded(tool, result),
+            move |result| Message::ToolNetworkLoaded(tool, request_id, result),
         )
+    }
+
+    fn tool_network_channel(&self, kind: ToolKind) -> Option<String> {
+        if kind == ToolKind::Unity && self.update_channel_touched {
+            trimmed_option(&self.update_channel)
+        } else {
+            None
+        }
     }
 
     /// Loads the review dialog's notes and plan. A cached notes answer is
@@ -8721,6 +8777,7 @@ mod tests {
         // instead of becoming a retryable error the page never shows.
         let _ = app.update(Message::ToolNetworkLoaded(
             ToolId::YouTrack,
+            0,
             Ok(ToolNetworkRead {
                 auth: Err(UnityError::new(
                     "CLI_NOT_FOUND",
@@ -8792,6 +8849,7 @@ mod tests {
         app.page = Page::Toolchain;
         let _ = app.update(Message::ToolNetworkLoaded(
             ToolId::GitHub,
+            0,
             Ok(ToolNetworkRead {
                 auth: Err(UnityError::new("AUTH_FAILED", "no keyring")),
                 update: Ok(ToolUpdate::Available {
@@ -12542,49 +12600,103 @@ mod tests {
     }
 
     #[test]
-    fn installing_gh_skill_runs_a_job_with_validated_argv() {
-        if (ToolCli { name: "gh" }).resolve().is_none() {
-            return;
-        }
+    fn skill_install_options_validate_form_without_spawning() {
         let (mut app, _) = App::boot();
         app.page = Page::Skills;
         app.skill_repo_input = "cli/cli".to_string();
         app.skill_name_input = "gh".to_string();
+        app.skill_version_input = "v2.106.1".to_string();
+        app.skill_agent_input = "opencode".to_string();
         app.skill_scope = SkillScopeVm::User;
         app.skill_project_root = None;
 
+        let options = app.skill_install_options().expect("valid options");
+        assert_eq!(options.repository, "cli/cli");
+        assert_eq!(options.skill.as_deref(), Some("gh"));
+        assert_eq!(options.version.as_deref(), Some("v2.106.1"));
+        assert_eq!(options.agent.as_deref(), Some("opencode"));
+        assert_eq!(options.scope, GhSkillScope::User);
+        assert_eq!(
+            gh_skill::install_args(&options).expect("argv"),
+            vec![
+                "skill".to_string(),
+                "install".to_string(),
+                "cli/cli".to_string(),
+                "gh".to_string(),
+                "--pin".to_string(),
+                "v2.106.1".to_string(),
+                "--agent".to_string(),
+                "opencode".to_string(),
+                "--scope".to_string(),
+                "user".to_string(),
+            ]
+        );
+        assert!(app.active_job.is_none(), "validation must not start a job");
+
+        app.skill_repo_input = "not-a-repo".to_string();
+        assert!(app.skill_install_options().is_err());
         let _ = app.update(Message::InstallSkillFromRepo);
-        let job = app.active_job.as_ref().expect("install job started");
-        assert_eq!(job.kind, "gh-skill-install");
-        assert!(job.command.contains("skill install cli/cli gh"));
-        assert!(job.command.contains("--scope user"));
-        let _ = app.update(Message::CancelJob);
+        assert!(app.active_job.is_none());
+        assert!(app.notice.is_some());
     }
 
     #[test]
-    fn preview_skill_update_runs_dry_run_and_update_all_runs_apply() {
-        if (ToolCli { name: "gh" }).resolve().is_none() {
-            return;
-        }
+    fn skill_update_args_cover_preview_and_apply_without_spawning() {
         let (mut app, _) = App::boot();
-        app.page = Page::Skills;
-        app.skill_scope = SkillScopeVm::User;
-        app.skill_project_root = None;
-        let _ = app.update(Message::PreviewSkillUpdate);
-        let job = app.active_job.as_ref().expect("preview job");
-        assert_eq!(job.kind, "gh-skill-update");
-        assert!(job.command.contains("skill update --all"));
-        assert!(job.command.contains("--dry-run"));
+        app.skill_force = false;
+        assert_eq!(
+            app.skill_update_args(true),
+            ["skill", "update", "--all", "--dry-run"]
+                .map(str::to_string)
+                .to_vec()
+        );
+        assert_eq!(
+            app.skill_update_args(false),
+            ["skill", "update", "--all"].map(str::to_string).to_vec()
+        );
+        app.skill_force = true;
+        assert_eq!(
+            app.skill_update_args(false),
+            ["skill", "update", "--all", "--force"]
+                .map(str::to_string)
+                .to_vec()
+        );
+        assert!(
+            app.active_job.is_none(),
+            "building args must not start a job"
+        );
+    }
 
-        let (mut app, _) = App::boot();
-        app.page = Page::Skills;
-        app.skill_scope = SkillScopeVm::User;
-        app.skill_project_root = None;
-        let _ = app.update(Message::UpdateSkills);
-        let job = app.active_job.as_ref().expect("update job");
-        assert_eq!(job.kind, "gh-skill-update");
-        assert!(job.command.contains("skill update --all"));
-        assert!(!job.command.contains("--dry-run"));
+    #[test]
+    fn stale_unity_network_result_does_not_overwrite_channel_check() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.update_channel = "beta".to_string();
+        app.update_channel_touched = true;
+        app.tool_update_request[0] = 2;
+        app.tool_network[0].update.data = Some(ToolUpdate::Available {
+            current: "1.0.0-beta.17".to_string(),
+            latest: "1.0.0-beta.18".to_string(),
+            release_url: None,
+        });
+        let _ = app.update(Message::ToolNetworkLoaded(
+            ToolId::Unity,
+            1,
+            Ok(ToolNetworkRead {
+                auth: Ok(ToolAuth::NotConfigured),
+                update: Ok(ToolUpdate::UpToDate {
+                    latest: "1.0.0-beta.17".to_string(),
+                    release_url: None,
+                }),
+            }),
+        ));
+        assert!(matches!(
+            app.tool_network[0].update.data.as_ref(),
+            Some(ToolUpdate::Available { latest, .. }) if latest == "1.0.0-beta.18"
+        ));
+        assert_eq!(
+            app.tool_network_channel(ToolKind::Unity).as_deref(),
+            Some("beta")
+        );
     }
 
     #[test]
@@ -12747,5 +12859,33 @@ mod tests {
         let vm = app.processes_vm();
         assert!(vm.rows.error().is_some());
         assert!(!vm.tree.is_empty());
+    }
+    #[test]
+    fn copying_a_missing_tool_update_command_mints_a_notice_id() {
+        let (mut app, _) = App::boot();
+        app.modal = Modal::None;
+        let _ = app.update(Message::CopyToolUpdateCommand(ToolId::GitHub));
+        let notice = app.notice.as_ref().expect("refusal notice");
+        assert_ne!(notice.id, 0, "standalone notices must get a unique id");
+    }
+
+    #[test]
+    fn skill_list_failed_read_offers_a_retry_action() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.skill_rows.error = Some(UnityError::new(
+            "UNEXPECTED_OUTPUT",
+            "The GitHub CLI skill list returned JSON the app could not read.",
+        ));
+        app.note_read_failed(ReadKind::SkillList);
+        let vm = app.view_model();
+        let PageVm::Skills(skills) = &vm.page else {
+            panic!("expected the Skills page");
+        };
+        let error = skills.skills.error().expect("skills error");
+        assert_eq!(
+            error.action.as_ref().map(|action| &action.kind),
+            Some(&ErrorActionKind::Retry("read:skill-list".to_string()))
+        );
     }
 }
