@@ -560,20 +560,6 @@ pub fn count_badge(label: impl Into<String>, tone: Tone) -> Element<'static, UiA
     .boxed()
 }
 
-pub fn icon_badge(glyph: char, label: impl Into<String>, tone: Tone) -> Element<'static, UiAction> {
-    container(
-        row![
-            icon(glyph, 12.0),
-            text(label.into()).size(font::BADGE).font(fonts::medium()),
-        ]
-        .spacing(5)
-        .align_y(Center),
-    )
-    .padding([3.0, 10.0])
-    .style(theme::badge(tone))
-    .boxed()
-}
-
 pub fn status_dot(tone: Tone) -> Element<'static, UiAction> {
     let size = ui::font_size(8.0);
     container(space())

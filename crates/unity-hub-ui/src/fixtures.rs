@@ -4,24 +4,23 @@
 //! surface a designer can review without a Unity installation.
 
 use unity_hub_model::{
-    AccountCardVm, ArchitectureOptionVm, AuthVm, BadgeVm, BreakingChangeVm, ChangelogDataVm,
-    ChangelogEntryVm, ChangelogSectionVm, ChangelogVm, CheckStatus, CliCardVm, CliChangelogVm,
-    CliConnectionVm, CliDetailsVm, CliUpdateFlowVm, DiagnoseReportVm, DiagnoseTopic, DiagnosticsVm,
-    DocsScopeVm, DoctorCheckVm, DoctorVm, EditorModulesVm, EditorRowVm, EditorsVm, EntryDocsVm,
-    EnvironmentVm, ErrorActionKind, ErrorActionVm, InstallAdvancedVm, InstallCliVm,
-    InstallEditorVm, JobPhase, JobVm, LicenseRowVm, LicenseVm, LoadState, ModalVm, ModuleOptionVm,
-    NewProjectEditorVm, NewProjectPreflightState, NewProjectPreflightVm, NewProjectResultVm,
-    NewProjectStep, NewProjectVm, NotificationActionState, NotificationVm, OverviewVm, Page,
-    PageVm, ProcessMetricsVm, ProcessRowVm, ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm,
-    PruneCandidateVm, PruneEditorsVm, PruneReportVm, ReleaseRowVm, RemoveProjectVm, RollbackCliVm,
-    RunningEditorVm, SectionKind, SettingsVm, ShellVm, SkillExportVm, SkillInstallFormVm,
-    SkillRowVm, SkillScopeVm, SkillsVm, TemplateAuthoringMode, TemplateAuthoringVm,
-    TemplateDetailVm, TemplateFormVm, TemplateKindFilter, TemplateRowVm, TemplatesVm,
-    TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm,
-    ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm,
-    ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError,
-    UpdateVm, UpgradeCloudChoice, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm,
-    ViewModel,
+    ArchitectureOptionVm, BadgeVm, BreakingChangeVm, ChangelogDataVm, ChangelogEntryVm,
+    ChangelogSectionVm, ChangelogVm, CheckStatus, CliChangelogVm, CliConnectionVm, CliUpdateFlowVm,
+    DiagnoseReportVm, DiagnoseTopic, DiagnosticsVm, DocsScopeVm, DoctorCheckVm, DoctorVm,
+    EditorModulesVm, EditorRowVm, EditorsVm, EntryDocsVm, EnvironmentVm, ErrorActionKind,
+    ErrorActionVm, InstallAdvancedVm, InstallCliVm, InstallEditorVm, JobPhase, JobVm, LicenseRowVm,
+    LicenseVm, LoadState, ModalVm, ModuleOptionVm, NewProjectEditorVm, NewProjectPreflightState,
+    NewProjectPreflightVm, NewProjectResultVm, NewProjectStep, NewProjectVm,
+    NotificationActionState, NotificationVm, Page, PageVm, ProcessMetricsVm, ProcessRowVm,
+    ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm, PruneEditorsVm,
+    PruneReportVm, ReleaseRowVm, RemoveProjectVm, RollbackCliVm, SectionKind, SettingsVm, ShellVm,
+    SkillExportVm, SkillInstallFormVm, SkillRowVm, SkillScopeVm, SkillsVm, TemplateAuthoringMode,
+    TemplateAuthoringVm, TemplateDetailVm, TemplateFormVm, TemplateKindFilter, TemplateRowVm,
+    TemplatesVm, TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm,
+    ToolBreakingVm, ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm, ToolNoteSectionVm,
+    ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm, ToolUpdateVm,
+    ToolchainVm, UiError, UpgradeCloudChoice, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm,
+    VerifyResultVm, ViewModel,
 };
 
 pub struct Fixture {
@@ -32,28 +31,12 @@ pub struct Fixture {
 pub fn all() -> Vec<Fixture> {
     vec![
         Fixture {
-            name: "Overview",
-            view_model: overview(),
-        },
-        Fixture {
-            name: "Overview · CLI missing",
-            view_model: overview_missing(),
-        },
-        Fixture {
-            name: "Overview · loading",
-            view_model: overview_loading(),
-        },
-        Fixture {
-            name: "Overview · load error",
-            view_model: overview_error(),
-        },
-        Fixture {
-            name: "Overview · CLI update flow",
-            view_model: overview_update_flow(),
-        },
-        Fixture {
             name: "Toolchain · three tools",
             view_model: toolchain(),
+        },
+        Fixture {
+            name: "Toolchain · Unity missing",
+            view_model: toolchain_unity_missing(),
         },
         Fixture {
             name: "Toolchain · one missing",
@@ -553,161 +536,6 @@ fn update_flow_ready() -> CliUpdateFlowVm {
     }
 }
 
-fn overview() -> ViewModel {
-    base(
-        Page::Overview,
-        PageVm::Overview(OverviewVm {
-            cli: CliCardVm::Ready {
-                details: CliDetailsVm {
-                    version: "1.0.0".to_string(),
-                    channel: "stable".to_string(),
-                    platform: "linux x86_64".to_string(),
-                    runtime: "rust 1.99".to_string(),
-                    executable: "/home/ada/.local/bin/unity".to_string(),
-                    resolved_via: "PATH".to_string(),
-                    install_path: "/home/ada/Unity/Editors".to_string(),
-                    build_date: "Nov 13, 2026".to_string(),
-                },
-                error: None,
-            },
-            update: LoadState::Ready(UpdateVm {
-                available: false,
-                current_version: "1.0.0".to_string(),
-                latest_version: "1.0.0".to_string(),
-            }),
-            update_flow: update_flow_idle(),
-            account: AccountCardVm {
-                auth: AuthVm::SignedIn {
-                    name: "Ada Lovelace".to_string(),
-                    email: "ada@example.com".to_string(),
-                    stale: false,
-                },
-                license: LicenseVm::Ready {
-                    active: true,
-                    licenses: vec![LicenseRowVm {
-                        product: "Unity Pro".to_string(),
-                        kind: "subscription".to_string(),
-                    }],
-                },
-            },
-            running: LoadState::Ready(vec![
-                RunningEditorVm {
-                    project_path: "/home/ada/Games/Orbital".to_string(),
-                    editor_version: "6000.1.1f1".to_string(),
-                    pid: "4242".to_string(),
-                    phase: Some("ready".to_string()),
-                    pipeline_version: Some("0.9.1-exp.1".to_string()),
-                    update_available: true,
-                    safe_mode: false,
-                    dialog: None,
-                },
-                RunningEditorVm {
-                    project_path: "/home/ada/Tools/LevelKit".to_string(),
-                    editor_version: "2022.3.62f1".to_string(),
-                    pid: "5151".to_string(),
-                    phase: Some("safe mode".to_string()),
-                    pipeline_version: None,
-                    update_available: false,
-                    safe_mode: true,
-                    dialog: Some("Save changes?".to_string()),
-                },
-            ]),
-            editor_count: Some(2),
-            project_count: Some(2),
-        }),
-    )
-}
-
-fn overview_missing() -> ViewModel {
-    let mut vm = base(
-        Page::Overview,
-        PageVm::Overview(OverviewVm {
-            cli: CliCardVm::Missing,
-            update: LoadState::Idle,
-            update_flow: update_flow_idle(),
-            account: AccountCardVm {
-                auth: AuthVm::SignedOut { expired: false },
-                license: LicenseVm::Idle,
-            },
-            running: LoadState::Ready(Vec::new()),
-            editor_count: None,
-            project_count: None,
-        }),
-    );
-    vm.shell.cli = CliConnectionVm::Missing;
-    vm
-}
-
-fn overview_error() -> ViewModel {
-    base(
-        Page::Overview,
-        PageVm::Overview(OverviewVm {
-            cli: CliCardVm::Failed(UiError {
-                code: "CLI_NOT_FOUND".to_string(),
-                message: "Could not resolve the Unity CLI.".to_string(),
-                detail: Some("Checked PATH and the Hub install receipt.".to_string()),
-                action: None,
-            }),
-            update: LoadState::Failed {
-                error: UiError {
-                    code: "UNEXPECTED_OUTPUT".to_string(),
-                    message: "Update check failed.".to_string(),
-                    detail: None,
-                    action: None,
-                },
-                previous: None,
-            },
-            update_flow: update_flow_idle(),
-            account: AccountCardVm {
-                auth: AuthVm::Failed(UiError {
-                    code: "AUTH_ERROR".to_string(),
-                    message: "Not signed in.".to_string(),
-                    detail: None,
-                    action: None,
-                }),
-                license: LicenseVm::Failed(UiError {
-                    code: "LICENSE_UNAVAILABLE".to_string(),
-                    message: "License service unavailable.".to_string(),
-                    detail: None,
-                    action: None,
-                }),
-            },
-            running: LoadState::Loading { previous: None },
-            editor_count: None,
-            project_count: None,
-        }),
-    )
-}
-
-fn overview_loading() -> ViewModel {
-    let mut vm = overview();
-    if let PageVm::Overview(overview) = &mut vm.page {
-        overview.cli = CliCardVm::Loading;
-        overview.update = LoadState::Loading { previous: None };
-        overview.account = AccountCardVm {
-            auth: AuthVm::Loading,
-            license: LicenseVm::Idle,
-        };
-        overview.running = LoadState::Loading { previous: None };
-        overview.editor_count = None;
-        overview.project_count = None;
-    }
-    vm
-}
-
-fn overview_update_flow() -> ViewModel {
-    let mut vm = overview();
-    if let PageVm::Overview(overview) = &mut vm.page {
-        overview.update = LoadState::Ready(UpdateVm {
-            available: true,
-            current_version: "1.0.0-beta.17".to_string(),
-            latest_version: "1.0.0-beta.18".to_string(),
-        });
-        overview.update_flow = update_flow_ready();
-    }
-    vm
-}
-
 fn tool_path(id: ToolId) -> &'static str {
     match id {
         ToolId::Unity => "/home/ada/.local/bin/unity",
@@ -897,6 +725,24 @@ fn toolchain() -> ViewModel {
         identity.detail = Some("Resolved from PATH".to_string());
     }
 
+    base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
+}
+
+fn toolchain_unity_missing() -> ViewModel {
+    let mut tools = tool_cards();
+    tools[0].identity = LoadState::Ready(ToolIdentityVm {
+        installed: false,
+        ..Default::default()
+    });
+    tools[0].install_command = None;
+    tools[0].update = ToolUpdateVm {
+        state: LoadState::Idle,
+        can_review: false,
+        review_label: "No update check yet".to_string(),
+    };
+    tools[0].auth = ToolAuthVm {
+        state: LoadState::Idle,
+    };
     base(Page::Toolchain, PageVm::Toolchain(toolchain_vm(tools)))
 }
 
@@ -1273,21 +1119,24 @@ fn tool_update_running() -> ViewModel {
 }
 
 fn error_actionable() -> ViewModel {
-    let mut vm = overview();
-    if let PageVm::Overview(overview) = &mut vm.page {
-        overview.cli = CliCardVm::Failed(UiError {
-            code: "NETWORK_UNREACHABLE".to_string(),
-            message: "A Unity service could not be reached.".to_string(),
-            detail: Some(
-                "Retry when the connection is back. The CLI is using the configured proxy `UNITY_PROXY=http://proxy.example:8080`; if that proxy is down, fix it or unset it first."
-                    .to_string(),
-            ),
-            action: Some(ErrorActionVm {
-                label: "Retry".to_string(),
-                command: None,
-                kind: ErrorActionKind::Retry("read:status".to_string()),
-            }),
-        });
+    let mut vm = projects();
+    if let PageVm::Projects(projects) = &mut vm.page {
+        projects.projects = LoadState::Failed {
+            error: UiError {
+                code: "NETWORK_UNREACHABLE".to_string(),
+                message: "A Unity service could not be reached.".to_string(),
+                detail: Some(
+                    "Retry when the connection is back. The CLI is using the configured proxy `UNITY_PROXY=http://proxy.example:8080`; if that proxy is down, fix it or unset it first."
+                        .to_string(),
+                ),
+                action: Some(ErrorActionVm {
+                    label: "Retry".to_string(),
+                    command: None,
+                    kind: ErrorActionKind::Retry("read:projects".to_string()),
+                }),
+            },
+            previous: None,
+        };
     }
     vm
 }
@@ -1825,7 +1674,7 @@ fn verify_modal_failed_read() -> ViewModel {
 }
 
 fn rollback_modal() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
     vm.modal = Some(ModalVm::RollbackCli(RollbackCliVm {
         version_input: "1.0.0-beta.16".to_string(),
         restore_label: "Unity CLI 1.0.0-beta.16".to_string(),
@@ -2627,7 +2476,7 @@ fn settings() -> ViewModel {
 }
 
 fn install_cli_modal() -> ViewModel {
-    let mut vm = overview_missing();
+    let mut vm = projects();
     vm.modal = Some(ModalVm::InstallCli(InstallCliVm {
         channels: vec![
             "stable".to_string(),
@@ -2742,7 +2591,7 @@ fn upgrade_modal_two_builds() -> ViewModel {
 }
 
 fn job_running() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
     vm.shell.job = Some(JobVm {
         id: "job-editor-install".to_string(),
         kind: "editor-install".to_string(),
@@ -2768,7 +2617,7 @@ fn job_running_long_log() -> ViewModel {
 }
 
 fn advisory_update() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
     vm.shell.notifications = vec![NotificationVm {
         id: 1,
         tone: Tone::Accent,
@@ -2798,7 +2647,7 @@ fn advisory_plugin_beta() -> ViewModel {
 }
 
 fn advisory_unknown() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
     vm.shell.notifications = vec![NotificationVm {
         id: 1,
         tone: Tone::Info,
@@ -2813,7 +2662,7 @@ fn advisory_unknown() -> ViewModel {
 }
 
 fn advisory_dismissed() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
     // A dismissal lands as a notice, which borrows the toast slot with id 0.
     vm.shell.toast = Some(ToastVm {
         id: 0,
@@ -2824,7 +2673,7 @@ fn advisory_dismissed() -> ViewModel {
 }
 
 fn job_failed() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
     vm.shell.job = Some(JobVm {
         id: "job-project-upgrade".to_string(),
         kind: "project-upgrade".to_string(),
@@ -2856,7 +2705,7 @@ fn notification(id: u64, tone: Tone, label: &str, message: &str) -> Notification
 }
 
 fn notifications_rail_unread() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
 
     let mut advisory = notification(
         3,
@@ -2889,7 +2738,7 @@ fn notifications_rail_unread() -> ViewModel {
 }
 
 fn notifications_rail_empty() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
     vm.shell.rail_open = true;
     vm
 }
@@ -2897,7 +2746,7 @@ fn notifications_rail_empty() -> ViewModel {
 /// A rail long enough to scroll, so the gallery shows the scrollbar floating
 /// over its reserved lane instead of the cards.
 fn notifications_rail_overflow() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
 
     let mut advisory = notification(
         12,
@@ -2962,7 +2811,7 @@ fn notifications_rail_overflow() -> ViewModel {
 /// Three entries were present and the newest (id 4) was dismissed. Dismissal
 /// removes the entry, so the honest rendered state is the remaining rail.
 fn notifications_dismissed() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
 
     vm.shell.notifications = vec![
         notification(
@@ -2985,7 +2834,7 @@ fn notifications_dismissed() -> ViewModel {
 }
 
 fn notifications_toast() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
     vm.shell.toast = Some(ToastVm {
         id: 7,
         tone: Tone::Info,
@@ -2995,7 +2844,7 @@ fn notifications_toast() -> ViewModel {
 }
 
 fn notifications_long_message() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
 
     let mut advisory = notification(
         11,
@@ -3015,7 +2864,7 @@ fn notifications_long_message() -> ViewModel {
 }
 
 fn notification_action_available() -> ViewModel {
-    let mut vm = overview();
+    let mut vm = projects();
 
     let mut entry = notification(
         21,
@@ -3495,10 +3344,6 @@ mod tests {
     fn screen_state_fixtures_cover_loading_empty_error_and_loaded() {
         let names: Vec<_> = all().into_iter().map(|f| f.name).collect();
         for name in [
-            "Overview",
-            "Overview · loading",
-            "Overview · CLI missing",
-            "Overview · load error",
             "Editors",
             "Editors · loading",
             "Editors · empty",
@@ -3834,6 +3679,22 @@ mod tests {
         assert!(
             content_height > 160.0,
             "fixture log is {content_height:.1} px tall ({lines} lines), not over 160 px"
+        );
+    }
+    #[test]
+    fn toolchain_unity_missing_fixture_uses_the_install_button_state() {
+        let vm = fixture("Toolchain · Unity missing");
+        let PageVm::Toolchain(toolchain) = vm.page else {
+            panic!("expected Toolchain page");
+        };
+        let unity = &toolchain.tools[0];
+        assert!(matches!(
+            &unity.identity,
+            LoadState::Ready(identity) if !identity.installed
+        ));
+        assert!(
+            unity.install_command.is_none(),
+            "missing Unity uses the Install Unity CLI button, not the Overview text hint"
         );
     }
 }

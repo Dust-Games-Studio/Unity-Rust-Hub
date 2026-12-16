@@ -16,10 +16,9 @@ impl ToolId {
 /// Top-level screens. Labels and titles are owned by the UI crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
-    Overview,
+    Projects,
     Toolchain,
     Editors,
-    Projects,
     Templates,
     Processes,
     Skills,
@@ -29,11 +28,10 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 10] = [
-        Page::Overview,
+    pub const ALL: [Page; 9] = [
+        Page::Projects,
         Page::Toolchain,
         Page::Editors,
-        Page::Projects,
         Page::Templates,
         Page::Processes,
         Page::Skills,
@@ -268,7 +266,6 @@ pub struct ShellVm {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum PageVm {
-    Overview(OverviewVm),
     Toolchain(ToolchainVm),
     Editors(EditorsVm),
     Projects(ProjectsVm),
@@ -306,23 +303,7 @@ pub struct ViewModel {
 }
 
 // ---------------------------------------------------------------------------
-// Overview
-
-#[derive(Debug, Clone)]
-pub struct OverviewVm {
-    pub cli: CliCardVm,
-    pub update: LoadState<UpdateVm>,
-    /// The CLI self-update surface: channel/target, the target release notes
-    /// that must be shown before applying, the dry-run preview, and the
-    /// rollback entry point.
-    pub update_flow: CliUpdateFlowVm,
-    pub account: AccountCardVm,
-    pub running: LoadState<Vec<RunningEditorVm>>,
-    /// Installed Editors, once the list has loaded.
-    pub editor_count: Option<usize>,
-    /// Registered projects, once the list has loaded.
-    pub project_count: Option<usize>,
-}
+// Unity CLI update flow and license
 
 /// `unity self-update` controls and their current read states.
 ///
@@ -351,59 +332,6 @@ pub struct CliChangelogVm {
 }
 
 #[derive(Debug, Clone)]
-pub enum CliCardVm {
-    Idle,
-    Loading,
-    Missing,
-    Ready {
-        details: CliDetailsVm,
-        error: Option<UiError>,
-    },
-    Failed(UiError),
-}
-
-#[derive(Debug, Clone)]
-pub struct CliDetailsVm {
-    pub version: String,
-    pub channel: String,
-    pub platform: String,
-    pub runtime: String,
-    pub executable: String,
-    pub resolved_via: String,
-    pub install_path: String,
-    pub build_date: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpdateVm {
-    pub available: bool,
-    pub current_version: String,
-    pub latest_version: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct AccountCardVm {
-    pub auth: AuthVm,
-    pub license: LicenseVm,
-}
-
-#[derive(Debug, Clone)]
-pub enum AuthVm {
-    Idle,
-    Loading,
-    SignedIn {
-        name: String,
-        email: String,
-        /// The CLI still has a session, but its token needs a refresh.
-        stale: bool,
-    },
-    SignedOut {
-        expired: bool,
-    },
-    Failed(UiError),
-}
-
-#[derive(Debug, Clone)]
 pub enum LicenseVm {
     Idle,
     Ready {
@@ -417,18 +345,6 @@ pub enum LicenseVm {
 pub struct LicenseRowVm {
     pub product: String,
     pub kind: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunningEditorVm {
-    pub project_path: String,
-    pub editor_version: String,
-    pub pid: String,
-    pub phase: Option<String>,
-    pub pipeline_version: Option<String>,
-    pub update_available: bool,
-    pub safe_mode: bool,
-    pub dialog: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1597,10 +1513,22 @@ mod tests {
     use crate::UiAction;
 
     #[test]
-    fn toolchain_is_in_page_all_after_overview() {
-        assert_eq!(Page::ALL.len(), 10);
-        assert_eq!(Page::ALL[0], Page::Overview);
-        assert_eq!(Page::ALL[1], Page::Toolchain);
+    fn page_all_starts_with_projects_and_has_no_overview() {
+        assert_eq!(Page::ALL.len(), 9);
+        assert_eq!(
+            Page::ALL,
+            [
+                Page::Projects,
+                Page::Toolchain,
+                Page::Editors,
+                Page::Templates,
+                Page::Processes,
+                Page::Skills,
+                Page::Diagnostics,
+                Page::Changelog,
+                Page::Settings,
+            ]
+        );
     }
 
     #[test]

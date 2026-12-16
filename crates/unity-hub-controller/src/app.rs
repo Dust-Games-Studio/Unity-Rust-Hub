@@ -13,10 +13,10 @@ use unity_core::changelog::{
 use unity_core::docs::{DocsLookup, DocsPage, DocsScope, DOCS_NOT_FOUND};
 use unity_core::errors::{redact_proxy, remediation_for, RemediationKind};
 use unity_core::models::{
-    AuthStatus, CliStatus, CliUpdateInfo, CreateProjectOptions, CreateProjectResult, DoctorCheck,
-    Editor, EnvironmentInfo, EnvironmentProxy, GhSkill, InstallPreview, LicenseStatus, Module,
-    Project, PruneCandidate, PruneReport, Release, RunningEditor, RunningEditors, TemplateBrief,
-    TemplateCreateOptions, TemplateFilter, TemplateInfo, TemplatePackOptions, VerifyComponent,
+    CliStatus, CreateProjectOptions, CreateProjectResult, DoctorCheck, Editor, EnvironmentInfo,
+    EnvironmentProxy, GhSkill, InstallPreview, LicenseStatus, Module, Project, PruneCandidate,
+    PruneReport, Release, RunningEditor, RunningEditors, TemplateBrief, TemplateCreateOptions,
+    TemplateFilter, TemplateInfo, TemplatePackOptions, VerifyComponent,
 };
 use unity_core::runner::{upgrade_needs_cloud_choice, UpgradeCloud};
 use unity_core::surface::{cli_code, error_code};
@@ -33,23 +33,22 @@ use unity_core::{
     ToolReleaseSet, ToolUpdate, ToolUpdatePlan, Toolchain, UnityCli, UnityError,
 };
 use unity_hub_model::{
-    AccountCardVm, ArchitectureOptionVm, AuthVm, BadgeVm, BreakingChangeVm, ChangelogDataVm,
-    ChangelogEntryVm, ChangelogSectionVm, ChangelogVm, CheckStatus, CliCardVm, CliChangelogVm,
-    CliConnectionVm, CliDetailsVm, CliUpdateFlowVm, DiagnoseReportVm, DiagnoseTopic, DiagnosticsVm,
-    DocsScopeVm, DoctorCheckVm, DoctorVm, EditorModulesVm, EditorRowVm, EditorsVm, EntryDocsVm,
-    EnvironmentVm, ErrorActionKind, ErrorActionVm, InstallAdvancedVm, InstallCliVm,
-    InstallEditorVm, InstallPreviewVm, JobPhase, JobVm, LicenseRowVm, LicenseVm, LoadState,
-    ModalVm, ModuleOptionVm, NewProjectEditorVm, NewProjectField, NewProjectFormVm,
-    NewProjectPreflightState, NewProjectPreflightVm, NewProjectResultVm, NewProjectStep,
-    NewProjectVm, OverviewVm, Page, PageVm, ProcessMetricsVm, ProcessRowVm, ProcessesVm,
-    ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm, PruneEditorsVm, PruneReportVm,
-    ReleaseRowVm, RemoveProjectVm, ResumeInstallVm, RollbackCliVm, RunningEditorVm, SectionKind,
+    ArchitectureOptionVm, BadgeVm, BreakingChangeVm, ChangelogDataVm, ChangelogEntryVm,
+    ChangelogSectionVm, ChangelogVm, CheckStatus, CliChangelogVm, CliConnectionVm, CliUpdateFlowVm,
+    DiagnoseReportVm, DiagnoseTopic, DiagnosticsVm, DocsScopeVm, DoctorCheckVm, DoctorVm,
+    EditorModulesVm, EditorRowVm, EditorsVm, EntryDocsVm, EnvironmentVm, ErrorActionKind,
+    ErrorActionVm, InstallAdvancedVm, InstallCliVm, InstallEditorVm, InstallPreviewVm, JobPhase,
+    JobVm, LicenseRowVm, LicenseVm, LoadState, ModalVm, ModuleOptionVm, NewProjectEditorVm,
+    NewProjectField, NewProjectFormVm, NewProjectPreflightState, NewProjectPreflightVm,
+    NewProjectResultVm, NewProjectStep, NewProjectVm, Page, PageVm, ProcessMetricsVm, ProcessRowVm,
+    ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm, PruneEditorsVm,
+    PruneReportVm, ReleaseRowVm, RemoveProjectVm, ResumeInstallVm, RollbackCliVm, SectionKind,
     SettingsVm, ShellVm, SkillInstallFormVm, SkillScopeVm, SkillsVm, TemplateAuthoringMode,
     TemplateAuthoringVm, TemplateDetailVm, TemplateField, TemplateFormVm, TemplateKindFilter,
     TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm,
     ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm,
     ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm,
-    ToolUpdateVm, ToolchainVm, UiAction, UiError, UpdateVm, UpgradeCloudChoice, UpgradeProjectVm,
+    ToolUpdateVm, ToolchainVm, UiAction, UiError, UpgradeCloudChoice, UpgradeProjectVm,
     VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
 };
 
@@ -303,8 +302,6 @@ impl<T> Loadable<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadKind {
     Status,
-    Update,
-    Auth,
     License,
     Running,
     Editors,
@@ -336,8 +333,6 @@ impl ReadKind {
     pub fn id(self) -> &'static str {
         match self {
             Self::Status => "read:status",
-            Self::Update => "read:update",
-            Self::Auth => "read:auth",
             Self::License => "read:license",
             Self::Running => "read:running",
             Self::Editors => "read:editors",
@@ -792,7 +787,6 @@ pub struct App {
     clipboard: Box<dyn ClipboardBackend>,
     pub page: Page,
     pub cli_status: Loadable<CliStatus>,
-    pub update: Loadable<CliUpdateInfo>,
     pub update_channel: String,
     /// Set once the user picks a channel. A later status read must not move
     /// the update flow to the channel the CLI happens to track.
@@ -803,7 +797,6 @@ pub struct App {
     pub rollback_target: String,
     pub rollback_confirmed: bool,
     pub rollback_error: Option<UnityError>,
-    pub auth: Loadable<AuthStatus>,
     pub license: Loadable<LicenseStatus>,
     pub running: Loadable<RunningEditors>,
     pub editors: Loadable<Vec<Editor>>,
@@ -1094,8 +1087,6 @@ pub enum Message {
 
     // Async results and job lifecycle stay controller-private.
     StatusLoaded(Result<CliStatus, UnityError>),
-    UpdateLoaded(Result<CliUpdateInfo, UnityError>),
-    AuthLoaded(Result<AuthStatus, UnityError>),
     LicenseLoaded(Result<LicenseStatus, UnityError>),
     RunningLoaded(Result<RunningEditors, UnityError>),
     EditorsLoaded(Result<Vec<Editor>, UnityError>),
@@ -1324,9 +1315,8 @@ impl App {
             cli: cli.clone(),
             jobs: JobManager::with_sink(cli.advisory_sink()),
             clipboard: Box::new(OperatingSystemClipboard::new()),
-            page: Page::Overview,
+            page: Page::Projects,
             cli_status: Loadable::default(),
-            update: Loadable::default(),
             update_channel: "stable".to_string(),
             update_channel_touched: false,
             update_target: String::new(),
@@ -1335,7 +1325,6 @@ impl App {
             rollback_target: String::new(),
             rollback_confirmed: false,
             rollback_error: None,
-            auth: Loadable::default(),
             license: Loadable::default(),
             running: Loadable::default(),
             editors: Loadable::default(),
@@ -1749,10 +1738,13 @@ impl App {
                         // Without a CLI there is nothing to read.
                         Task::none()
                     } else if !needs_auth_broker() {
-                        self.load_overview_data(false)
+                        Task::batch(vec![
+                            self.load_projects_page(false),
+                            self.load_toolchain(false),
+                        ])
                     } else {
-                        // Start the sign-in broker before the Overview batch so
-                        // its credential reads share one session instead of
+                        // Start the sign-in broker before the background reads so
+                        // their credential reads share one session instead of
                         // asking to unlock the keyring once per command.
                         Task::perform(
                             run_blocking({
@@ -1776,34 +1768,11 @@ impl App {
                     }
                 }
                 // A missing broker only means each read may prompt again; the
-                // Overview is still worth loading.
-                self.load_overview_data(false)
-            }
-            Message::UpdateLoaded(result) => {
-                match result {
-                    Ok(info) => {
-                        self.update.succeeded(info);
-                        self.clear_retry(ReadKind::Update);
-                    }
-                    Err(error) => {
-                        self.update.failed(error);
-                        self.note_read_failed(ReadKind::Update);
-                    }
-                }
-                Task::none()
-            }
-            Message::AuthLoaded(result) => {
-                match result {
-                    Ok(status) => {
-                        self.auth.succeeded(status);
-                        self.clear_retry(ReadKind::Auth);
-                    }
-                    Err(error) => {
-                        self.auth.failed(error);
-                        self.note_read_failed(ReadKind::Auth);
-                    }
-                }
-                Task::none()
+                // Projects and Toolchain reads are still worth loading.
+                Task::batch(vec![
+                    self.load_projects_page(false),
+                    self.load_toolchain(false),
+                ])
             }
             Message::LicenseLoaded(result) => {
                 match result {
@@ -2399,12 +2368,14 @@ impl App {
                 Task::none()
             }
             Message::UpdateCli => {
-                // The Overview shortcut never applies blindly: it selects the
-                // available target and loads its release notes. Apply stays
-                // disabled until those notes have loaded.
-                if let Some(update) = &self.update.data {
-                    if !update.latest_version.trim().is_empty() {
-                        self.update_target = update.latest_version.clone();
+                // The shortcut never applies blindly: it selects the available
+                // target from the Toolchain check and loads its release notes.
+                // Apply stays disabled until those notes have loaded.
+                if let Some(ToolUpdate::Available { latest, .. }) =
+                    self.tool_network[0].update.data.as_ref()
+                {
+                    if !latest.trim().is_empty() {
+                        self.update_target = latest.clone();
                     }
                 }
                 self.update_changelog = Loadable::default();
@@ -4094,8 +4065,8 @@ impl App {
                 ));
                 Task::none()
             }
-            ErrorActionKind::ShowBusy => self.handle(Message::Navigate(Page::Overview)),
-            ErrorActionKind::AnswerDialog => self.handle(Message::Navigate(Page::Overview)),
+            ErrorActionKind::ShowBusy => self.handle(Message::Navigate(Page::Processes)),
+            ErrorActionKind::AnswerDialog => self.handle(Message::Navigate(Page::Processes)),
             ErrorActionKind::FixPermissions => {
                 let dir = self
                     .config_dir
@@ -4121,14 +4092,6 @@ impl App {
 
         match request {
             RetryRequest::Read(ReadKind::Status) => self.refresh_status(),
-            RetryRequest::Read(ReadKind::Update) => {
-                self.update.begin();
-                load_update(self.cli.clone())
-            }
-            RetryRequest::Read(ReadKind::Auth) => {
-                self.auth.begin();
-                load_auth(self.cli.clone())
-            }
             RetryRequest::Read(ReadKind::License) => {
                 self.license.begin();
                 load_license(self.cli.clone())
@@ -4490,9 +4453,11 @@ impl App {
             }
         } else {
             match kind.as_str() {
-                "cli-install" | "cli-update" | "cli-rollback" => {
-                    Task::batch(vec![self.refresh_status(), self.load_overview_data(true)])
-                }
+                "cli-install" | "cli-update" | "cli-rollback" => Task::batch(vec![
+                    self.refresh_status(),
+                    self.load_projects_page(true),
+                    self.load_toolchain(true),
+                ]),
                 "editor-install" | "module-install" | "editor-default" => {
                     self.load_editors_page(true)
                 }
@@ -4512,18 +4477,7 @@ impl App {
                     }
                     Task::batch(vec![self.load_editors_page(true), self.scan_prune()])
                 }
-                "auth-login" => {
-                    let mut tasks = Vec::new();
-                    if !self.auth.loading {
-                        self.auth.begin();
-                        tasks.push(load_auth(self.cli.clone()));
-                    }
-                    if !self.license.loading {
-                        self.license.begin();
-                        tasks.push(load_license(self.cli.clone()));
-                    }
-                    Task::batch(tasks)
-                }
+                "auth-login" => self.load_tool_status(ToolId::Unity),
                 "project-upgrade" => self.load_projects_page(true),
                 "template-create" | "template-pack" => {
                     let result = self.active_job.as_ref().and_then(|job| job.result.clone());
@@ -4656,41 +4610,6 @@ impl App {
         }
 
         Task::none()
-    }
-
-    /// Starts missing Overview reads. `force` reloads data that is already
-    /// present, but never starts a second copy of a read that is in flight.
-    /// A read that failed waits for Retry or Refresh.
-    fn load_overview_data(&mut self, force: bool) -> Task<Message> {
-        let mut tasks = Vec::new();
-
-        if self.update.should_start(force) {
-            self.update.begin();
-            tasks.push(load_update(self.cli.clone()));
-        }
-        if self.auth.should_start(force) {
-            self.auth.begin();
-            tasks.push(load_auth(self.cli.clone()));
-        }
-        if self.license.should_start(force) {
-            self.license.begin();
-            tasks.push(load_license(self.cli.clone()));
-        }
-        if self.running.should_start(force) {
-            self.running.begin();
-            tasks.push(load_running(self.cli.clone()));
-        }
-        // The summary row counts installed Editors and registered projects.
-        if self.editors.should_start(force) {
-            self.editors.begin();
-            tasks.push(load_editors(self.cli.clone()));
-        }
-        if self.projects.should_start(force) {
-            self.projects.begin();
-            tasks.push(load_projects(self.cli.clone()));
-        }
-
-        Task::batch(tasks)
     }
 
     fn load_editors_page(&mut self, force: bool) -> Task<Message> {
@@ -5158,7 +5077,6 @@ impl App {
 
     fn ensure_page(&mut self, page: Page) -> Task<Message> {
         match page {
-            Page::Overview => self.load_overview_data(false),
             Page::Editors => self.load_editors_page(false),
             Page::Projects => self.load_projects_page(false),
             Page::Templates => self.load_templates(false),
@@ -5173,9 +5091,6 @@ impl App {
 
     fn refresh_page(&mut self) -> Task<Message> {
         match self.page {
-            Page::Overview => {
-                Task::batch(vec![self.refresh_status(), self.load_overview_data(true)])
-            }
             Page::Editors => self.load_editors_page(true),
             Page::Projects => self.load_projects_page(true),
             Page::Templates => self.load_templates(true),
@@ -5202,7 +5117,6 @@ impl App {
         ViewModel {
             shell: self.shell_vm(),
             page: match self.page {
-                Page::Overview => PageVm::Overview(self.overview_vm()),
                 Page::Editors => PageVm::Editors(self.editors_vm()),
                 Page::Projects => PageVm::Projects(self.projects_vm()),
                 Page::Templates => PageVm::Templates(self.templates_vm()),
@@ -5704,163 +5618,6 @@ impl App {
                 )
             }),
             job_running: any_job_running,
-        }
-    }
-
-    fn overview_vm(&self) -> OverviewVm {
-        OverviewVm {
-            cli: self.cli_card_vm(),
-            update: self.load_state(ReadKind::Update, &self.update, |update| UpdateVm {
-                available: update.update_available,
-                current_version: update.current_version.clone(),
-                latest_version: update.latest_version.clone(),
-            }),
-            update_flow: self.cli_update_flow_vm(),
-            account: AccountCardVm {
-                auth: self.auth_vm(),
-                license: self.license_vm(),
-            },
-            running: self.load_state(ReadKind::Running, &self.running, |running| {
-                running
-                    .instances
-                    .iter()
-                    .map(|instance| RunningEditorVm {
-                        project_path: instance
-                            .project_path
-                            .clone()
-                            .unwrap_or_else(|| "Unity Editor".to_string()),
-                        editor_version: instance
-                            .editor_version
-                            .clone()
-                            .unwrap_or_else(|| "unknown".to_string()),
-                        pid: instance
-                            .pid
-                            .map(|pid| pid.to_string())
-                            .unwrap_or_else(|| "—".to_string()),
-                        phase: instance.phase.clone(),
-                        pipeline_version: instance.pipeline_version.clone(),
-                        update_available: instance.update_available,
-                        safe_mode: instance.in_safe_mode(),
-                        dialog: instance.dialog_text(),
-                    })
-                    .collect()
-            }),
-            editor_count: self.editors.data.as_ref().map(Vec::len),
-            project_count: self.projects.data.as_ref().map(Vec::len),
-        }
-    }
-
-    fn cli_card_vm(&self) -> CliCardVm {
-        if self.cli_status.loading && self.cli_status.data.is_none() {
-            return CliCardVm::Loading;
-        }
-
-        if let Some(status) = &self.cli_status.data {
-            if !status.installed {
-                return CliCardVm::Missing;
-            }
-
-            let version = status.version.as_ref();
-            return CliCardVm::Ready {
-                details: CliDetailsVm {
-                    version: version
-                        .map(|version| version.version.clone())
-                        .unwrap_or_else(|| "unknown".to_string()),
-                    channel: version
-                        .map(|version| version.channel.clone())
-                        .unwrap_or_else(|| "unknown".to_string()),
-                    platform: format!(
-                        "{} {}",
-                        version
-                            .map(|version| version.platform.as_str())
-                            .unwrap_or("—"),
-                        version.map(|version| version.arch.as_str()).unwrap_or("")
-                    ),
-                    runtime: version
-                        .and_then(|version| version.runtime.clone())
-                        .unwrap_or_else(|| "—".to_string()),
-                    executable: status.path.clone().unwrap_or_else(|| "—".to_string()),
-                    resolved_via: status
-                        .path_source
-                        .clone()
-                        .unwrap_or_else(|| "—".to_string()),
-                    install_path: status
-                        .install_path
-                        .clone()
-                        .unwrap_or_else(|| "—".to_string()),
-                    build_date: format_iso(
-                        version.and_then(|version| version.build_date.as_deref()),
-                    ),
-                },
-                error: self
-                    .cli_status
-                    .error
-                    .as_ref()
-                    .map(|error| self.ui_error(error, ErrorContext::Read(ReadKind::Status))),
-            };
-        }
-
-        match &self.cli_status.error {
-            Some(error) => {
-                CliCardVm::Failed(self.ui_error(error, ErrorContext::Read(ReadKind::Status)))
-            }
-            None => CliCardVm::Idle,
-        }
-    }
-
-    fn auth_vm(&self) -> AuthVm {
-        if self.auth.loading && self.auth.data.is_none() {
-            return AuthVm::Loading;
-        }
-
-        if let Some(auth) = &self.auth.data {
-            if auth.logged_in {
-                return AuthVm::SignedIn {
-                    name: auth
-                        .user
-                        .as_ref()
-                        .map(|user| user.name.clone())
-                        .unwrap_or_else(|| "Signed in".to_string()),
-                    email: auth
-                        .user
-                        .as_ref()
-                        .map(|user| user.email.clone())
-                        .unwrap_or_default(),
-                    stale: auth.session_state.as_deref() == Some("stale"),
-                };
-            }
-            return AuthVm::SignedOut {
-                expired: auth.session_state.as_deref() == Some(error_code::SESSION_EXPIRED),
-            };
-        }
-
-        match &self.auth.error {
-            Some(error) => AuthVm::Failed(self.ui_error(error, ErrorContext::Read(ReadKind::Auth))),
-            None => AuthVm::Idle,
-        }
-    }
-
-    fn license_vm(&self) -> LicenseVm {
-        if let Some(license) = &self.license.data {
-            return LicenseVm::Ready {
-                active: license.active,
-                licenses: license
-                    .licenses
-                    .iter()
-                    .take(4)
-                    .map(|license| LicenseRowVm {
-                        product: license.product.clone(),
-                        kind: license.kind.clone(),
-                    })
-                    .collect(),
-            };
-        }
-
-        match &self.license.error {
-            Some(error) => {
-                LicenseVm::Failed(self.ui_error(error, ErrorContext::Read(ReadKind::License)))
-            }
-            None => LicenseVm::Idle,
         }
     }
 
@@ -7250,10 +7007,10 @@ impl App {
                 versions.push(version.version.clone());
             }
         }
-        if let Some(update) = &self.update.data {
-            if update.update_available {
-                versions.push(update.latest_version.clone());
-            }
+        if let Some(ToolUpdate::Available { latest, .. }) =
+            self.tool_network[0].update.data.as_ref()
+        {
+            versions.push(latest.clone());
         }
         versions.dedup();
         versions
@@ -8611,17 +8368,6 @@ fn load_status(cli: UnityCli) -> Task<Message> {
     )
 }
 
-fn load_update(cli: UnityCli) -> Task<Message> {
-    Task::perform(
-        run_blocking(move || cli.self_update_check()),
-        Message::UpdateLoaded,
-    )
-}
-
-fn load_auth(cli: UnityCli) -> Task<Message> {
-    Task::perform(run_blocking(move || cli.auth_status()), Message::AuthLoaded)
-}
-
 fn load_license(cli: UnityCli) -> Task<Message> {
     Task::perform(
         run_blocking(move || cli.license_status()),
@@ -8785,7 +8531,6 @@ mod tests {
             }),
             ..CliStatus::default()
         });
-        app.page = Page::Overview;
 
         let vm = app.view_model();
         assert!(matches!(
@@ -8794,20 +8539,6 @@ mod tests {
                 version: Some(version)
             } if version == "1.0.0"
         ));
-        match &vm.page {
-            PageVm::Overview(overview) => {
-                match &overview.cli {
-                    CliCardVm::Ready { details, .. } => {
-                        assert_eq!(details.channel, "stable");
-                        assert_eq!(details.platform, "linux x86_64");
-                    }
-                    other => panic!("unexpected CLI card: {other:?}"),
-                }
-                assert_eq!(overview.editor_count, None);
-                assert_eq!(overview.project_count, None);
-            }
-            other => panic!("unexpected page: {other:?}"),
-        }
 
         let projects = vec![
             project("Alpha Game", "/games/alpha", "6000.1.1f1"),
@@ -9361,8 +9092,8 @@ mod tests {
     #[test]
     fn view_model_maps_rich_running_editor_status() {
         let (mut app, _) = App::boot();
-        app.page = Page::Overview;
-        app.running.data = Some(RunningEditors {
+        app.page = Page::Processes;
+        app.processes.data = Some(RunningEditors {
             count: 1,
             instances: vec![RunningEditor {
                 project_path: Some("/games/orbital".to_string()),
@@ -9379,14 +9110,13 @@ mod tests {
 
         let vm = app.view_model();
         match &vm.page {
-            PageVm::Overview(overview) => {
-                let editors = overview.running.data().expect("running editors");
-                assert_eq!(editors.len(), 1);
-                assert_eq!(editors[0].phase.as_deref(), Some("safe mode"));
-                assert_eq!(editors[0].pipeline_version.as_deref(), Some("0.9.1-exp.1"));
-                assert!(editors[0].update_available);
-                assert!(editors[0].safe_mode);
-                assert_eq!(editors[0].dialog.as_deref(), Some("Save changes?"));
+            PageVm::Processes(processes) => {
+                let rows = processes.rows.data().expect("running editors");
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].phase.as_deref(), Some("safe mode"));
+                assert_eq!(rows[0].pipeline_version.as_deref(), Some("0.9.1-exp.1"));
+                assert!(rows[0].safe_mode);
+                assert_eq!(rows[0].dialog.as_deref(), Some("Save changes?"));
             }
             other => panic!("unexpected page: {other:?}"),
         }
@@ -9395,21 +9125,20 @@ mod tests {
     #[test]
     fn stale_auth_sessions_are_flagged_in_the_account_card() {
         let (mut app, _) = App::boot();
-        app.page = Page::Overview;
-        app.auth.data = Some(AuthStatus {
-            logged_in: true,
-            session_state: Some("stale".to_string()),
-            ..AuthStatus::default()
-        });
+        app.page = Page::Toolchain;
+        app.tool_identity[0].data = Some(installed("unity", "1.0.0"));
+        app.tool_network[0].auth.data = Some(ToolAuth::Accounts(vec![unity_core::ToolAccount {
+            host: "Unity".to_string(),
+            login: "ada@example.com".to_string(),
+            active: true,
+            state: AuthState::Stale,
+            detail: None,
+        }]));
 
-        let vm = app.view_model();
-        match &vm.page {
-            PageVm::Overview(overview) => match &overview.account.auth {
-                AuthVm::SignedIn { stale, .. } => assert!(*stale),
-                other => panic!("unexpected auth card: {other:?}"),
-            },
-            other => panic!("unexpected page: {other:?}"),
-        }
+        let vm = app.toolchain_vm();
+        let auth = vm.tools[0].auth.state.data().expect("auth");
+        assert_eq!(auth.accounts[0].status, "stale");
+        assert_eq!(auth.accounts[0].tone, Tone::Warning);
     }
 
     #[test]
@@ -10387,23 +10116,25 @@ mod tests {
     #[test]
     fn navigating_back_does_not_retry_a_failed_read() {
         let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Overview;
-        app.auth.error = Some(UnityError::new("AUTH_ERROR", "Authorization was denied."));
-        app.note_read_failed(ReadKind::Auth);
+        app.page = Page::Projects;
+        app.projects.error = Some(UnityError::new(
+            "NETWORK_UNREACHABLE",
+            "A Unity service could not be reached.",
+        ));
+        app.note_read_failed(ReadKind::Projects);
 
         // Returning to the page must not silently re-run a read that is
-        // waiting for an explicit Retry. A denied authorization would
-        // otherwise become a prompt/retry storm.
-        let _ = app.update(Message::Navigate(Page::Overview));
+        // waiting for an explicit Retry.
+        let _ = app.update(Message::Navigate(Page::Projects));
         assert!(
-            !app.auth.loading,
+            !app.projects.loading,
             "a failed read must wait for Retry or Refresh"
         );
-        assert!(app.auth.error.is_some());
+        assert!(app.projects.error.is_some());
 
         // Refresh is the explicit path that may retry the read.
         let _ = app.update(Message::Refresh);
-        assert!(app.auth.loading, "Refresh must re-run the failed read");
+        assert!(app.projects.loading, "Refresh must re-run the failed read");
     }
 
     #[test]
@@ -11438,15 +11169,11 @@ mod tests {
     #[test]
     fn applying_a_cli_update_requires_the_target_changelog() {
         let mut app = connected_app("1.0.0-beta.17");
-        app.page = Page::Overview;
+        app.page = Page::Toolchain;
 
-        let vm = app.view_model();
-        let PageVm::Overview(overview) = &vm.page else {
-            panic!("expected the Overview page");
-        };
-        assert!(!overview.update_flow.can_apply);
-        assert!(overview
-            .update_flow
+        let flow = app.toolchain_vm().unity_update_flow;
+        assert!(!flow.can_apply);
+        assert!(flow
             .apply_blocked_reason
             .as_deref()
             .is_some_and(|reason| reason.contains("release notes")));
@@ -11456,34 +11183,24 @@ mod tests {
             version: "1.0.0-beta.18".to_string(),
             changelog: "## Added\n\n- Rollback.".to_string(),
         });
-        let vm = app.view_model();
-        let PageVm::Overview(overview) = &vm.page else {
-            panic!("expected the Overview page");
-        };
-        assert!(overview.update_flow.can_apply);
-        let notes = overview
-            .update_flow
-            .changelog
-            .data()
-            .expect("release notes");
+        let flow = app.toolchain_vm().unity_update_flow;
+        assert!(flow.can_apply);
+        let notes = flow.changelog.data().expect("release notes");
         assert_eq!(notes.version, "1.0.0-beta.18");
         assert!(notes.text.contains("Rollback"));
 
         // Changing the target invalidates the notes the apply was gated on.
         let _ = app.update(Message::CliUpdateTargetChanged("1.0.0-beta.19".to_string()));
-        let vm = app.view_model();
-        let PageVm::Overview(overview) = &vm.page else {
-            panic!("expected the Overview page");
-        };
-        assert!(!overview.update_flow.can_apply);
-        assert!(overview.update_flow.changelog.data().is_none());
+        let flow = app.toolchain_vm().unity_update_flow;
+        assert!(!flow.can_apply);
+        assert!(flow.changelog.data().is_none());
     }
 
     #[test]
     fn status_refresh_never_moves_a_user_chosen_update_channel_or_reuses_stale_notes() {
         let mut app = connected_app("1.0.0-beta.17");
         app.boot_background_started = true;
-        app.page = Page::Overview;
+        app.page = Page::Toolchain;
 
         // The user explicitly picks stable and loads its notes.
         let _ = app.update(Message::CliUpdateChannelChanged("stable".to_string()));
@@ -12921,5 +12638,23 @@ mod tests {
         let _ = app.update(Message::CliUpdateChannelChanged("stable".to_string()));
         assert_eq!(app.update_channel, "stable");
         assert!(app.tool_network[0].update.loading);
+    }
+    #[test]
+    fn boot_lands_on_projects_and_loads_its_page_data() {
+        let (app, _) = App::boot();
+        assert_eq!(app.page, Page::Projects);
+    }
+
+    #[test]
+    fn update_flow_lives_on_toolchain_vm() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.update_target = "1.0.0-beta.18".to_string();
+        app.update_changelog.data = Some(unity_core::models::RawChangelog {
+            version: "1.0.0-beta.18".to_string(),
+            changelog: "toolchain notes".to_string(),
+        });
+        let vm = app.toolchain_vm();
+        assert_eq!(vm.unity_update_flow.target_input, "1.0.0-beta.18");
+        assert!(vm.unity_update_flow.can_apply);
     }
 }

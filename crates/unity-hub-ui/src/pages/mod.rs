@@ -6,7 +6,6 @@ pub mod changelog;
 pub mod cli_update;
 pub mod diagnostics;
 pub mod editors;
-pub mod overview;
 pub mod processes;
 pub mod projects;
 pub mod settings;
@@ -16,7 +15,6 @@ pub mod toolchain;
 
 pub fn view(page: &PageVm) -> Element<'_, UiAction> {
     match page {
-        PageVm::Overview(vm) => overview::view(vm),
         PageVm::Toolchain(vm) => toolchain::view(vm),
         PageVm::Editors(vm) => editors::view(vm),
         PageVm::Projects(vm) => projects::view(vm),
