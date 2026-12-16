@@ -58,12 +58,15 @@ fixture when a new state needs review.
 
 ### Shell
 
-- Sidebar navigation (10 destinations: Overview, Toolchain, Editors, Projects,
+- Sidebar navigation (9 destinations in order: Projects, Toolchain, Editors,
   Templates, Processes, Skills, Diagnostics, Changelog, Settings), active state.
+  Projects is the default screen at boot.
 - Sidebar footer: CLI status (checking / connected with version / missing).
-- Page header: title, subtitle, and actions (Refresh on Overview, Toolchain,
-  Editors, Projects; Refresh plus Copy report on Diagnostics).
-- Sidebar notifications affordance: unread badge, collapsed by default.
+- Page header: title, subtitle, and actions (Refresh on Toolchain, Editors,
+  Projects, Templates; Refresh plus Copy report on Diagnostics).
+- Sidebar notifications affordance: centered count badge, collapsed by default.
+  The Toolchain nav item shows a yellow warning-tone dot when any tool card
+  reports an update (`ShellVm::update_available`).
 - Body text is selectable by default through `ui::text` (labels, hints, notices,
   changelog prose, dialog copy, diagnostics, and command/log text), using the
   `TOKENS.selection` token (`palette.text` at 25% alpha), the same tint as text
@@ -86,9 +89,10 @@ fixture when a new state needs review.
   read or streamed job frame: a CLI update notice keeps its code as the label
   and shows the exact remediation command with Copy, a plugin beta warning shows
   the CLI's text verbatim, and unknown codes keep the CLI's own message.
-- Toast: inline above the page, auto-expires after about five seconds,
-  dismissible. A notice (a copy confirmation, a settings error) borrows the same
-  slot, so there is exactly one transient surface.
+- Toast: bottom-right overlay above the main content (not the rail), never
+  shifts page layout, auto-expires after about five seconds, dismissible. A
+  notice (a copy confirmation, a settings error) uses its own id and the same
+  overlay slot, so a stale timer can never clear a newer toast or notice.
 - Job card: running with progress, succeeded, failed with the shared error
   rendering (stable code, CLI message, detail, and a non-retry action when the
   mapping has one), cancelled, with collapsible-looking log area. A running
@@ -105,21 +109,6 @@ fixture when a new state needs review.
   Used by failed reads on every page and by failed jobs.
 - Minimum window 1040×680; default 1280×840.
 
-### Overview
-
-- Hero.
-- CLI card: resolving, missing CLI with install callout, installed details,
-  update available, update-check failure, CLI read error, re-check/settings
-  actions.
-- CLI update flow (inside the CLI card): channel picker (stable/beta), target
-  version input (empty = newest on the channel), **Load release notes**,
-  **Preview (--dry-run)**, **Apply update**, and **Roll back…**. The target
-  release notes are shown before Apply is enabled. The dry-run preview is a
-  read. A failed preview or changelog read keeps its own Retry.
-- Account card: checking sign-in, signed in, signed out, expired session,
-  sign-in error; license active/inactive, no licenses, license read error.
-- Running Editors: loading, none, one/many, read error.
-
 ### Toolchain
 
 - Page header: title/subtitle and Refresh (re-reads every card).
@@ -132,15 +121,21 @@ fixture when a new state needs review.
   - Card header: tool name, version badge, and status label (Not checked / Checking… /
     installed / Not installed / Unknown / version unavailable).
   - Identity: loading with the previous data still visible, the shared error rendering
-    with its own retry, installed version/channel/path, a version probe failure that
-    keeps the tool's path visible, and the missing state with an install hint (Unity
-    points at Overview; YouTrack and GitHub show their install command or docs link).
-    A missing tool hides the update and sign-in rows entirely: the card is the badge,
-    the hint, and the copy-install action, never a failed-check row.
-  - Update: idle ("not checked yet"), checking, up to date ("Latest X" plus a read-only
-    Review latest notes), update available (`current → latest` plus Review update), and
-    failed with its own retry. Both ready states show the release page when the check
-    returned one; Review is disabled while any job runs.
+    with its own retry, installed version/channel/path (Unity additionally shows
+    platform, runtime, executable, resolved via, editor install path, and build date),
+    a version probe failure that keeps the tool's path visible, and the missing state.
+    Missing Unity shows an **Install Unity CLI** button that opens the existing install
+    modal; YouTrack and GitHub show their install command or docs link. A missing tool
+    hides the update and sign-in rows entirely: the card is the badge, the hint, and the
+    install action, never a failed-check row.
+  - Update: idle ("not checked yet"), checking, up to date, update available
+    (`current → latest`), and failed with its own retry. For YouTrack and GitHub the
+    ready states show Review latest notes/Review update and the release page when the
+    check returned one, disabled while any job runs. Unity renders the full CLI update
+    flow inline (channel picker, target input, Load release notes, Preview --dry-run,
+    Apply update, Roll back…, release notes and dry-run preview) instead of a Review
+    button, and shows the Unity license block (active/inactive, products, or failure)
+    below its sign-in rows.
   - Sign-in: idle/loading, not signed in with the tool's `auth login` command to copy,
     one or many accounts (host, login, active marker, the normalized state word and
     tone, with the tool's raw status text in `detail`), and a read failure with its own
@@ -172,15 +167,20 @@ fixture when a new state needs review.
   - Job running: an "Updating…" notice points at the job card for the raw log and
     Cancel; closing the dialog does not stop the job.
   - Footer: Cancel, Open release page (when a URL exists), Update.
-- A successful update closes its review and re-reads that tool's identity and network
-  rows (plus the sidebar CLI status for Unity). A failed or cancelled update keeps the
+- A successful update closes its review (when open) and re-reads that tool's identity
+  and network rows (plus the sidebar CLI status for Unity); Unity's inline flow reloads
+  the CLI status and toolchain/tool update rows. A failed or cancelled update keeps a
   review open; the job card carries the error.
 - Actions: `RefreshToolchain`, `RetryToolNetwork(ToolId)`, `ReviewToolUpdate(ToolId)`,
-  `ApplyToolUpdate(ToolId)`, `CopyToolUpdateCommand(ToolId)`, `CloseToolUpdate`.
-  `OpenExternalUrl(String)` opens the release page, and `CopyText` copies the install
-  and sign-in commands.
-- Gallery fixtures: `Toolchain · three tools`, `Toolchain · one missing`,
-  `Toolchain · update available`, `Toolchain · up to date with release link`,
+  `ApplyToolUpdate(ToolId)`, `CopyToolUpdateCommand(ToolId)`, `CloseToolUpdate`, plus
+  the inline Unity CLI update actions (`CliUpdateChannelChanged`,
+  `CliUpdateTargetChanged`, `LoadCliUpdateChangelog`, `PreviewCliUpdate`, `StartCliUpdate`,
+  `OpenCliRollback`, rollback dialog actions) and `OpenInstallCli` for the missing
+  Unity card. `OpenExternalUrl(String)` opens the release page, and `CopyText` copies
+  the install and sign-in commands.
+- Gallery fixtures: `Toolchain · three tools`, `Toolchain · Unity missing`,
+  `Toolchain · one missing`, `Toolchain · update available`,
+  `Toolchain · Unity update flow and license`, `Toolchain · up to date with release link`,
   `Toolchain · auth attention`, `Toolchain · loading`, `Toolchain · load error`,
   `Toolchain update · breaking changes`, `Toolchain update · copy-only method`,
   `Toolchain update · notes error`, `Toolchain update · raw fallback`,
@@ -255,34 +255,36 @@ fixture when a new state needs review.
 - No Editor running, Pipeline missing, unreachable instance, Safe Mode, and
   blocking-dialog states.
 - Optional CPU/memory/uptime columns; the first CPU sample is unknown.
+- Hub subprocesses card: a read-only tree rooted at Unity Rust Hub with indented
+  descendant rows (name, command line, PID, optional CPU/memory/uptime), unavailable
+  and empty states. The tree refreshes with the visible page tick; metrics toggle off
+  hides CPU/memory/uptime while keeping the rows.
 - Copy PID/port/path and Open folder actions.
 
 ### Skills
 
-- Page header: title/subtitle and Reload (re-reads both lists).
-- Supported clients card (`unity skill install --list`): one row per AI client
-  with its display label, client id, install path, installed/absent badge, and
-  an Install button for that client. Loading, error + Retry, empty, and loaded.
-- Tracked installs card (`unity skills`): one row per CLI-tracked copy with the
-  skill name, client badge, path, and the CLI's status. Loading, error + Retry,
-  empty, and loaded.
-- Install options card: `--local` (only when a project context is known, with an
-  explanation when it is not), `--yes` (replace an outdated copy), `--dry-run`,
-  and the optional `--skill <name>` field with its validation line. The exact
-  `unity skill install --all` command is shown above the Install to all clients
-  button.
-- Refresh card: the dry-run default is stated, the exact `unity skill refresh`
-  command is shown, and the primary button is "Preview refresh (dry run)" until
-  a preview lands, then "Refresh now". Preview again stays available.
-- Last run card: one row per tracked install, in CLI order, with the CLI's
-  outcome word (`refreshed`, `up-to-date`, `pruned`, `skipped`, `conflict`, or
-  `would-update`/`would-skip`/`would-prune` under `--dry-run`) and the
-  `skipReason` when present. An unknown outcome word is shown verbatim.
-- Conflict offer: after a `conflict` row, a danger callout explains that the CLI
-  did not write that copy and shows the exact `--force` command. The Take
-  ownership button exists only after that explanation.
-- A running skill job disables every install/refresh/force control; the shell
-  job card owns progress, the raw NDJSON log, and Cancel.
+- Page header: title/subtitle and Reload (re-reads `gh skill list`).
+- Installed skills card (`gh skill list --json`): one row per installed skill with
+  name, scope badge, version, pinned badge, GitHub source repository (or source
+  URL), agent hosts, path, and a warning badge plus hint when the skill is not from a
+  GitHub repository. Loading, error + Retry, empty, and loaded; a card-level warning
+  names the non-GitHub count and states that update cannot update them and export
+  excludes them.
+- Install from GitHub card: repository (`owner/repo`), optional skill name/path,
+  optional version/pin, optional agent, Project/User scope segmented control (Project
+  needs a detected Git repository root, whose path is shown; otherwise a note explains
+  why and User is selected), `--all` and `--force` checkboxes, validation hints, exact
+  command preview, and Install from GitHub. Disabled while a job runs.
+- Update installed skills card: Preview updates (`--dry-run`) and Update all buttons,
+  exact command previews, and the note that `gh skill update --all` skips skills
+  without a GitHub source.
+- Export install commands card: copyable `gh skill install` block for every
+  GitHub-backed installed skill (sorted by name; pinned uses `--pin`, unpinned uses
+  `skill@version`, agent is the lexicographically first host, shell-quoted as needed),
+  included count, skipped non-GitHub names, and warnings for pinned skills without a
+  recorded version. Empty export shows a hint and no block.
+- Running a skill job disables mutation controls; the shell job card owns progress,
+  the log, and Cancel. Completion reloads the installed list.
 
 ### Diagnostics
 
@@ -533,7 +535,7 @@ Gallery fixtures: `Editors · default cleared`, `Modal · prune candidates`,
 - `EditorModulesVm` adds `retries_input`, `download_directory`,
   `retries_error`, and `command_preview`; the adapter appends `--retries <n>`
   and `--download-directory <dir>` only when set.
-- `OverviewVm::update_flow: CliUpdateFlowVm` carries the channel, target input,
+- `ToolchainVm::unity_update_flow: CliUpdateFlowVm` carries the channel, target input,
   `LoadState<CliChangelogVm>`, `LoadState<String>` dry-run preview, the three
   exact command previews, `can_apply`, and `apply_blocked_reason`. `can_apply`
   is false until the target changelog is `Ready`; changing target or channel
@@ -561,7 +563,7 @@ count is passed only as the `UNITY_INSTALL_RETRIES` child environment;
 
 Gallery fixtures: `Editors · advanced install options`,
 `Editors · resume offered`, `Editors · download-only finished`,
-`Overview · CLI update flow`, `Modal · project upgrade`,
+`Toolchain · Unity update flow and license`, `Modal · project upgrade`,
 `Modal · project upgrade (two builds)`, `Modal · project upgrade (cloud choice)`,
 `Modal · CLI rollback`, and `Modal · CLI rollback BAD_ARGS`.
 
@@ -627,71 +629,52 @@ Gallery fixtures: `Diagnostics`, `Diagnostics · not loaded`,
 
 ## Skills contract
 
-`SkillsVm` is the read-first surface for the Unity agent skill:
+`SkillsVm` is the read-first surface for agent skills managed through `gh skill`:
 
-- `clients: LoadState<Vec<SkillClientVm>>` — `SkillClientVm { client, label,
-  path, installed }` from `unity skill install --list`. `installed` accepts the
-  CLI's boolean or its documented status words; an unrecognized status stays
-  absent.
-- `installs: LoadState<Vec<SkillInstallVm>>` — `SkillInstallVm { path, client,
-  skill, status }` from `unity skills`, shown verbatim.
-- `install: SkillInstallOptionsVm` — `local`, `overwrite` (`--yes`),
-  `dry_run`, `skill_input` (`--skill`), `skill_input_error`, and the exact
-  `all_command`.
-- `result: Option<SkillRunVm>` — `SkillRunVm { dry_run, rows, force }`;
-  `SkillOutcomeRowVm { path, client, skill, outcome, skip_reason }`.
-  `SkillOutcomeVm` is `Refreshed | UpToDate | Pruned | Skipped | Conflict |
-  WouldUpdate | WouldSkip | WouldPrune | Unknown(String)`. `Skipped` and
-  `Conflict` are distinct tones and are never collapsed into success.
-- `SkillForceVm { explanation, command, scope }` exists only when a result has a
-  `conflict` row. The explanation states that the CLI did not write that copy
-  before the `--force` button is drawn. `force_skill_last_run` repeats the check
-  and refuses a stray or replayed `--force` action when the current result has no
-  conflict row.
-- `refresh_label`, `refresh_previewed`, `refresh_hint`, and `refresh_command`
-  describe the next refresh click. The first click after opening the page is a
-  `--dry-run`; entering the page resets the cycle, and after a preview lands the
-  next click applies. `PreviewSkillRefresh` re-runs a preview at any time.
-- A supported-client row whose CLI id is empty renders no Install button: there
-  is no valid client token to send.
-- `project_context`, `local_available`, `local_disabled_reason` gate `--local`.
-  The context is the process working directory when it (or an ancestor) holds
-  `ProjectSettings/ProjectVersion.txt`; without it the checkbox is replaced by
-  an explanation.
-- `job_running` disables every mutation control; the controller refuses a
-  concurrent job.
+- `skills: LoadState<Vec<SkillRowVm>>` — `SkillRowVm { name, scope, version, pinned,
+  path, source_url, repository, github_backed, agent_hosts, warning }` mapped from
+  `GhSkill` (`gh skill list --json skillName,sourceURL,scope,pinned,path,version,agentHosts`).
+  `repository` is the normalized `owner/repo` when `source_url` parses as a GitHub
+  repository; otherwise `github_backed` is false and `warning` explains that update
+  cannot update it and export excludes it.
+- `install: SkillInstallFormVm { repository, repository_error, skill, skill_error,
+  version, version_error, agent, agent_error, scope, project_scope_available,
+  project_scope_path, project_scope_note, all, force, command, can_install }`.
+  `SkillScopeVm` is `Project | User`; Project is available only when the controller
+  found a `.git` directory or file walking up from the process working directory,
+  which also becomes the commands' `cwd`. Validation uses
+  `validate_github_repository`, `validate_gh_skill_token`, `validate_gh_skill_version`,
+  and `validate_gh_skill_agent`; a skill name or `--all` is required.
+- `export: SkillExportVm { command, included, skipped, warnings }` — copyable install
+  commands for all GitHub-backed rows (sorted by name). Pinned rows with a version use
+  `--pin <version>`; unpinned rows with a version use `skill@version`; a pinned row
+  without a version exports bare `skill` and adds a warning. Tokens are shell-quoted
+  with single quotes when they contain characters outside `[A-Za-z0-9._/@:+-]`.
+- `update_command`, `update_dry_run_command`, `job_running` — exact `gh skill update
+  --all [--dry-run] [--force]` previews and the shared mutation gate.
 
-Adapter surface (`unity-core::runner`):
+Adapter surface (`unity-core::toolchain::gh_skill`):
 
-- `skills()` reads `unity skills --format json` and parses `data.items[]`.
-- `skill_clients()` reads `unity skill install --list --format json`.
-- `skill_install_spec(&SkillInstallOptions)` builds
-  `unity skill install [client|--all] [--local] [--skill <name>] [--yes]
-  [--dry-run] [--force]` as an NDJSON job.
-- `skill_refresh_spec(&SkillRefreshOptions)` builds
-  `unity skill refresh [--yes] [--dry-run] [--force]` as an NDJSON job. The
-  controller always passes `--yes` because the click is the confirmation and a
-  child has no terminal.
-- Every token is validated in `unity-core::versions` before it reaches argv:
-  `validate_skill_client` accepts the documented client-id shape and
-  `validate_skill_name` accepts a single skill token. The new `skills` command,
-  `--list`, `--local`, and `--skill` are registered in
-  `unity-core::surface`, so the changelog app-impact filter stays derived from
-  the adapter.
+- `list(&ToolCli, cwd)` runs `gh skill list --json ...` with prompts and the update
+  notifier disabled; missing `gh` maps to `CLI_NOT_FOUND`, non-zero exit to
+  `GH_SKILL_LIST_FAILED` with stderr detail, invalid JSON to `UNEXPECTED_OUTPUT`.
+- `install_spec`/`update_spec` build argv through `ToolCli`/`CommandSpec` (never a
+  shell) with `GH_PROMPT_DISABLED` and `GH_NO_UPDATE_NOTIFIER`; installs run as
+  streamed `gh-skill-install` jobs, updates as `gh-skill-update` jobs, both through
+  `JobManager`. Completion reloads the list; there is no structured outcome table,
+  the job card log carries the CLI's output and completion raises the normal notice.
+- Validators live in `unity-core::versions`; the old `unity skill` adapter surface was
+  removed.
 
-Actions: `InstallSkill(client)`, `InstallAllSkills`, `SkillLocalToggled(bool)`,
-`SkillOverwriteToggled(bool)`, `SkillDryRunToggled(bool)`,
-`SkillNameChanged(String)`, `StartSkillRefresh`, `PreviewSkillRefresh`, and
-`ForceSkillLastRun`. The controller keeps the exact request the last job ran, so
-Force repeats that client/scope rather than whatever the form contains later.
-
-Both reads use `read:skill-clients` and `read:skill-installs` retry targets. A
-finished `skill-install`/`skill-refresh` job parses its terminal frame's
-`data.items[]` (or the single-object `skipped: true` answer) and reloads both
-reads, so the new status is visible without an app restart.
+Actions: `SkillRepositoryChanged(String)`, `SkillNameChanged(String)`,
+`SkillVersionChanged(String)`, `SkillAgentChanged(String)`,
+`SkillScopeChanged(SkillScopeVm)`, `SkillAllToggled(bool)`, `SkillForceToggled(bool)`,
+`InstallSkillFromRepo`, `PreviewSkillUpdate`, `UpdateSkills`. The list read retry target
+is `read:skill-list`.
 
 Gallery fixtures: `Skills`, `Skills · empty`, `Skills · installed`,
-`Skills · dry run`, `Skills · conflict`, `Skills · loading`, `Skills · error`.
+`Skills · project scope unavailable`, `Skills · job running`, `Skills · loading`,
+`Skills · error`.
 
 ## Toolchain contract
 
@@ -700,13 +683,22 @@ Gallery fixtures: `Skills`, `Skills · empty`, `Skills · installed`,
 - `tools: Vec<ToolCardVm>` in `ToolId::ALL` order (Unity, YouTrack, GitHub);
   `installed`, `updates`, and `auth_attention` are counted from those same cards,
   so the summary strip cannot disagree with them.
+- `unity_update_flow: CliUpdateFlowVm` — the Unity CLI self-update surface (channel,
+  target, release notes, dry-run preview, apply, rollback command previews) rendered
+  inline in the Unity card.
+- `license: LoadState<LicenseVm>` — Unity license state shown below the Unity card's
+  sign-in rows.
 - `job_running` disables every review action; the job card owns Cancel.
+- `ShellVm::update_available` is true when any tool's update state is Available; the
+  sidebar shows a yellow dot on Toolchain while true.
 
 `ToolCardVm { id, name, summary, identity, update, auth, release_url,
 install_command, sign_in_command }`:
 
 - `identity: LoadState<ToolIdentityVm>`; `ToolIdentityVm { installed, path, version,
-  channel, detail, version_error }`. A missing executable is `installed: false`;
+  channel, detail, version_error, install_path, platform, runtime, build_date }`.
+  The last four are Some only for Unity (platform is `platform arch`, build_date is
+  formatted for display). A missing executable is `installed: false`;
   YouTrack and GitHub leave `version_error` empty there, while Unity may copy its CLI
   status error into `version_error` even when the tool is not installed. An installed
   tool whose version probe failed keeps `installed: true` and carries
@@ -728,7 +720,8 @@ install_command, sign_in_command }`:
   stored: `gh auth status` is
   parsed down to host, login, scopes, and token source, and the masked token is
   dropped.
-- `install_command` exists only for a tool that is not installed; `sign_in_command`
+- `install_command` exists only for YouTrack or GitHub when not installed; a missing
+  Unity card uses the Install Unity CLI button (`OpenInstallCli`) instead. `sign_in_command`
   is always the tool's own `auth login` command, shown as copy text when the tool is
   not signed in or an account's tone is warning or danger.
 
@@ -752,7 +745,8 @@ Reads:
   the tool is gone is dropped: the rows reset to Idle instead of turning into
   CLI_NOT_FOUND errors the page never shows.
 - The review's notes read is `read:tool-notes`; its `RetryRequest::ToolNotes` keeps
-  the tool, current, target, and channel the dialog was opened with.
+  the tool, current, target, and channel the dialog was opened with. The generic review
+  modal is used by YouTrack and GitHub; Unity's inline card flow supersedes it.
 
 Update review:
 
@@ -791,7 +785,10 @@ Update review:
 
 Plans (`unity-core::toolchain`):
 
-- Unity: `unity self-update --yes` for the target version and installed channel.
+- Unity: `unity self-update --yes` for the target version and selected (or installed)
+  channel; `Toolchain::update_on(kind, Some(channel))` lets the inline channel picker
+  refresh the Unity update check on the chosen channel. The inline flow uses the same
+  release-notes gate as the CLI self-update flow.
 - YouTrack: `youtrack update --yes --json`. The shell pipeline in the check's
   `upgradeCommand` is never executed.
 - GitHub: Homebrew (`brew upgrade gh`), Scoop (`scoop update gh`), and WinGet

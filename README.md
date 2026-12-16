@@ -4,9 +4,9 @@ A native desktop GUI for the [Unity CLI](https://docs.unity.com/en-us/unity-cli/
 written in Rust with [iced](https://iced.rs). It wraps the official `unity` binary so
 you can inspect the local toolchain, manage Editors and modules, create and change
 projects, browse and author project templates, watch running Editors, read release
-notes, check machine readiness with diagnostics, install the Unity agent skill across
-AI clients, and review CLI advisories as notifications — without keeping a terminal
-open.
+notes, check machine readiness with diagnostics, manage agent skills through the
+GitHub CLI (`gh skill`), see the Hub's child process tree, and review CLI advisories as
+notifications — without keeping a terminal open.
 
 No webview, no Node toolchain, no HTML/JS layer. The release build is a single Rust
 binary that renders through iced's `wgpu` backend, with iced's `vello-cpu` software
@@ -25,8 +25,8 @@ Prebuilt binaries and installers are published on the
 - **Windows** — `*-windows-x64-setup.exe` installer, or the raw `*-portable.exe`.
 - **macOS** — DMG for Apple Silicon (`arm64`) or Intel (`x86_64`), plus a zipped `.app`.
 
-The app does not bundle the Unity CLI. Install it from the Overview screen on first
-launch, or point Settings at an existing `unity` binary.
+The app does not bundle the Unity CLI. Install it from the Unity CLI card on the
+Toolchain screen on first launch, or point Settings at an existing `unity` binary.
 
 ### Updating with Shelly (Arch-based systems)
 
@@ -66,34 +66,40 @@ update target.
 
 ## Features
 
-- **CLI lifecycle** — detect the executable, show version/channel/platform, check for
-  updates, install the CLI with Unity's official per-platform script, self-update with a
-  target and channel, and sign in to Unity with `unity auth login`. The update card loads
-  the target release notes before enabling Apply. A confirmed rollback restores the most
-  recent kept version (or one you name); it never combines `--rollback` with `--check`,
-  `--changelog`, `--target`, `--channel`, or `--dry-run`, and the CLI's `BAD_ARGS` response
-  is rendered with its code if a refused combination ever reaches it.
+- **Landing screen** — the app opens on **Projects** (there is no separate Home/Overview
+  screen). Everything about the Unity CLI lives on its Toolchain card.
+- **CLI lifecycle** — in the Toolchain Unity card: executable, platform, runtime,
+  version/channel, install path, and build date; install the CLI with Unity's official
+  per-platform script; self-update with a target and channel after loading the target
+  release notes; and sign in with `unity auth login`. The inline update flow includes
+  the channel picker, target version, **Load release notes**, **Preview (--dry-run)**,
+  **Apply update**, and **Roll back…**, plus the Unity license state. A confirmed
+  rollback restores the most recent kept version (or one you name); it never combines
+  `--rollback` with `--check`, `--changelog`, `--target`, `--channel`, or `--dry-run`,
+  and the CLI's `BAD_ARGS` response is rendered with its code if a refused combination
+  ever reaches it. A yellow dot appears on the Toolchain nav item when any tool has an
+  update available.
 - **Toolchain** — one screen for the three CLIs this Hub drives: the Unity CLI, the
   YouTrack CLI (`youtrack`), and the GitHub CLI (`gh`). Each card shows whether the
-  tool is installed, its resolved path, version, and channel, whether a newer release
-  exists, and every signed-in account with a normalized state word (authenticated,
-  stale, expired, invalid, not configured), the active one marked, and the tool's raw
-  status text or token source in the row detail, and an account that needs attention
-  (stale, expired, or invalid) shows the tool's own `auth login` command to copy. A
-  missing tool is a normal
-  "Not installed" state with an install hint; a failed version, update, or auth read
-  keeps the rest of the card
-  visible. The update and sign-in rows retry as one pair, and a failed version probe
-  has no Retry button. The update review loads the target release's notes (Unity) or
-  every fetched release between the installed and target versions (YouTrack and GitHub)
-  before **Update** is enabled, calls out possible breaking changes with the parser's
-  reason, falls back to the raw Markdown when the notes cannot be parsed, and offers
-  the release page. Updates a user-level manager can run (Unity's `self-update`,
-  `youtrack update --yes`, and Homebrew, Scoop, or WinGet for `gh`) run as a
-  cancellable job; system package managers (apt, dnf, pacman, apk) and Chocolatey show
-  the exact command as copy-only, because the app never runs `sudo` or an elevation
-  helper. Sign-in is display-only: when no account is listed, the card offers the
-  tool's `auth login` command to copy, and it never starts a login or stores a token.
+  tool is installed, its resolved path, version, and channel (Unity adds platform,
+  runtime, executable, resolved-via, editor install path, and build date), whether a
+  newer release exists, and every signed-in account with a normalized state word
+  (authenticated, stale, expired, invalid, not configured), the active one marked, and
+  the tool's raw status text or token source in the row detail. An account that needs
+  attention shows the tool's own `auth login` command to copy. A missing Unity shows an
+  **Install Unity CLI** button; YouTrack and GitHub show their install hint. A failed
+  version, update, or auth read keeps the rest of the card visible. The update and
+  sign-in rows retry as one pair, and a failed version probe has no Retry button. Unity
+  renders its full CLI update flow and license inline. The generic update review loads
+  every fetched release between the installed and target versions for YouTrack and
+  GitHub before **Update** is enabled, calls out possible breaking changes with the
+  parser's reason, falls back to the raw Markdown when the notes cannot be parsed, and
+  offers the release page. Updates a user-level manager can run (`youtrack update
+  --yes`, Homebrew, Scoop, or WinGet for `gh`) run as a cancellable job; system package
+  managers (apt, dnf, pacman, apk) and Chocolatey show the exact command as copy-only,
+  because the app never runs `sudo` or an elevation helper. Sign-in is display-only:
+  when no account is listed, the card offers the tool's `auth login` command to copy,
+  and it never starts a login or stores a token.
 - **Editors** — installed builds with modules, Linux/macOS/Windows architecture,
   default-Editor state, and the install location. A row is one `(version, architecture)`
   build, so an `arm64` and an `x86_64` Editor of the same version appear separately; each
@@ -154,20 +160,23 @@ update target.
 - **Processes** — one read-only row per running Editor, merging `status`,
   `editors running`, and `pipeline editors`: project, version, PID, port, state, phase,
   Play mode, frame count, Safe Mode, and blocking dialog, with copy and open-folder
-  actions. Optional CPU/memory/uptime sampling is off by default and only runs while the
-  page is visible.
-- **Skills** — the Unity agent skill across the AI clients the CLI supports. The
-  page reads `unity skill install --list` for each client's label, install path, and
-  installed/absent status, plus `unity skills` for every copy the CLI tracks. Install
-  one client or `--all`, with `--local`, `--skill <name>`, `--yes`, and `--dry-run`;
-  `--local` is offered only when the Hub was launched from a Unity project, and is
-  disabled with an explanation otherwise. A refresh reports one row per tracked
-  install with the CLI's own `refreshed`, `up-to-date`, `pruned`, `skipped`, or
-  `conflict` outcome (and `would-update`/`would-skip`/`would-prune` under `--dry-run`),
-  never collapsing a skip or conflict into success. The first refresh click is a dry
-  run; the next click applies. A conflict row explains that the CLI did not write that
-  copy and only then offers `--force`. Installed status is re-read after every job, so
-  a fresh install appears without restarting the app.
+  actions. A **Hub subprocesses** tree shows Unity Rust Hub and its descendants as an
+  indented live hierarchy with command lines and PIDs, so child processes also visible
+  in the system monitor are legible in the app. Optional CPU/memory/uptime sampling is
+  off by default and only runs while the page is visible; the tree refreshes on the
+  page's five-second tick.
+- **Skills** — agent skills managed through the GitHub CLI's `gh skill` surface.
+  The page reads `gh skill list` and lists every installed skill with scope, version,
+  pinned state, source repository, agent hosts, and path. Skills that are not installed
+  from a GitHub repository are visibly warned and called out as not updateable by `gh
+  skill update` and excluded from export. Install from any `owner/repo` with optional
+  skill name/path, version/pin, agent, Project/User scope (Project requires a Git
+  repository context, resolved from the process working directory and shown in the
+  card), `--all`, and `--force`. Preview updates with `gh skill update --all --dry-run`
+  and apply with `gh skill update --all`. **Export install commands** produces a
+  copyable shell block of exact `gh skill install` commands for every GitHub-backed
+  skill, preserving versions/pins, scope, and agent, with warnings for anything it
+  cannot reproduce. Installed skills are re-read after every job.
 - **Changelog** — `unity changelog` rendered as sections with readable bullet points, a
   focused heuristic for **possible breaking changes**, and a raw Markdown view. Every
   entry's backticked command or class is a docs candidate: **Docs** resolves
@@ -190,10 +199,11 @@ update target.
 - **Provider-ready changelog** — `ChangelogProvider` is a trait; v1 uses
   `CliChangelogProvider`. A remote JSON/docs feed can be added without changing the UI.
 - **Notifications** — every CLI envelope's `warnings[]` and `notifications[]`, job
-  outcomes, and app errors land in a collapsible right-hand rail with an unread badge.
-  New items raise a dismissible toast. Remediation commands are shown in full with Copy,
-  and Run is offered only when the CLI marks a command safe to run, after a second
-  explicit confirmation. History is session-only.
+  outcomes, and app errors land in a collapsible right-hand rail with a centered unread
+  count badge. New items and app notices raise a dismissible bottom-right popup that
+  disappears after a few seconds without shifting page layout. Remediation commands
+  are shown in full with Copy, and Run is offered only when the CLI marks a command
+  safe to run, after a second explicit confirmation. History is session-only.
 - **Settings** — explicit CLI path override with auto-detection fallback, a persisted
   text-size setting (100%, 110%, 125%, 150%), and a persisted font family chosen from the
   fonts installed on the PC (default Inter, which is bundled with the app).
@@ -270,7 +280,10 @@ UI never builds a `unity` argument, parses a raw CLI envelope, or sees a `UnityE
 ## Prerequisites
 
 - **Rust** stable (tested with 1.99).
-- **Unity CLI** — optional at first launch. The Overview screen installs it.
+- **Unity CLI** — optional at first launch. The Unity CLI card on the Toolchain screen
+  installs it.
+- **GitHub CLI (`gh`)** — required for the Skills screen, which uses the preview
+  `gh skill` commands.
 - **Linux** — X11 or Wayland client libraries. A typical desktop already has them;
   for a minimal build host install the development packages for
   `libxkbcommon`, `libwayland-client`, and `libX11`/`libxcb`. A working Vulkan or
@@ -545,9 +558,10 @@ The adapter is aligned to CLI 1.3.0, with the 1.1.0, 1.2.0, and 1.3.0 changes be
   (the dialog is the contract), and the code wins over the other exit codes.
 - `unity projects upgrade` refuses a project that is open in an Editor; the upgrade job
   surfaces the CLI error, and the app also checks the running-Editor list before starting.
-- The Overview running-Editor card merges `unity editors running` with
-  `unity pipeline editors` to show phase, Pipeline version, update availability, Safe Mode,
-  and a blocking dialog. It stays read-only; dialogs are not answered from the app.
+- The Processes page merges `unity editors running` with `unity pipeline editors` to
+  show phase, Pipeline version, update availability, Safe Mode, and a blocking dialog;
+  its Hub subprocesses tree shows this app and its descendants read-only. Dialogs are
+  not answered from the app.
 - `self-update` does not emit NDJSON for the update itself in 1.0.x (it prints a two-column
   result line), so the update job asks for human output and the app refreshes `unity
   version` afterwards. 1.0.1 added a result frame for `--check`, `--dry-run` and an
@@ -679,9 +693,9 @@ Resolution order for the binary:
 - Changelog and release-note Markdown are shown as plain, selectable text.
   Rendering through iced's markdown widget is deferred (OPS-54) until the UI can own
   a persistent parse cache across view rebuilds; the raw changelog view is unformatted.
-- The Skills screen still expects the pre-1.3.0 `unity skills` and
-  `unity skill install --list` payloads; the `gh`-based replacement is in
-  progress.
+- The Skills screen depends on the GitHub CLI's preview `gh skill` command surface
+  (`gh skill list`, `install`, `update`); its output shape may change between gh
+  releases.
 
 ## Documentation
 
