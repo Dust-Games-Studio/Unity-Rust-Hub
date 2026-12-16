@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -43,13 +43,14 @@ use unity_hub_model::{
     NewProjectResultVm, NewProjectStep, NewProjectVm, Page, PageVm, ProcessMetricsVm, ProcessRowVm,
     ProcessTreeNodeVm, ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm,
     PruneEditorsVm, PruneReportVm, ReleaseRowVm, RemoveProjectVm, ResumeInstallVm, RollbackCliVm,
-    SectionKind, SettingsVm, ShellVm, SkillInstallFormVm, SkillScopeVm, SkillsVm,
-    TemplateAuthoringMode, TemplateAuthoringVm, TemplateDetailVm, TemplateField, TemplateFormVm,
-    TemplateKindFilter, TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone,
-    ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm,
-    ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm,
-    ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiAction, UiError, UpgradeCloudChoice,
-    UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
+    SectionKind, SettingsVm, ShellVm, SkillInstallFormVm, SkillProjectOptionVm, SkillProjectVm,
+    SkillScopeVm, SkillsVm, TemplateAuthoringMode, TemplateAuthoringVm, TemplateDetailVm,
+    TemplateField, TemplateFormVm, TemplateKindFilter, TemplateRowVm, TemplatesVm,
+    TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm,
+    ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm,
+    ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiAction,
+    UiError, UpgradeCloudChoice, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm,
+    ViewModel,
 };
 
 use crate::jobs::{DownloadStatus, JobManager, JobStarted, JobState, StreamKind};
@@ -58,7 +59,7 @@ use crate::notifications::{remediation_args, ActionState, NotificationLevel, Not
 use crate::settings::{self, AppSettings, TextSize};
 use crate::skills;
 use crate::util::{
-    error_text, format_bytes, format_duration, format_epoch_millis, format_iso,
+    error_text, format_bytes, format_duration, format_epoch_millis, format_iso, git_repo_root,
     git_repo_root_context, open_external_url, open_folder, run_blocking, short_path,
 };
 
@@ -321,7 +322,8 @@ pub enum ReadKind {
     EditorVerify,
     CliChangelog,
     CliDryRun,
-    SkillList,
+    SkillUserList,
+    SkillProjectList,
     ToolIdentity(ToolId),
     ToolNetwork(ToolId),
     /// The review dialog's notes read. One static id serves every tool: only
@@ -352,7 +354,8 @@ impl ReadKind {
             Self::EditorVerify => "read:editor-verify",
             Self::CliChangelog => "read:cli-changelog",
             Self::CliDryRun => "read:cli-dry-run",
-            Self::SkillList => "read:skill-list",
+            Self::SkillUserList => "read:skill-user-list",
+            Self::SkillProjectList => "read:skill-project-list",
             Self::ToolIdentity(tool) => match tool {
                 ToolId::Unity => "read:tool-identity-unity",
                 ToolId::YouTrack => "read:tool-identity-youtrack",
@@ -850,8 +853,10 @@ pub struct App {
     pub diagnose_proxy: Loadable<String>,
     pub diagnose_accelerator: Loadable<String>,
     pub diagnose_update: Loadable<String>,
-    /// Installed agent skills from `gh skill list`.
-    pub skill_rows: Loadable<Vec<GhSkill>>,
+    /// Installed agent skills in the user scope.
+    pub skill_user_rows: Loadable<Vec<GhSkill>>,
+    /// Installed agent skills in the selected project's scope.
+    pub skill_project_rows: Loadable<Vec<GhSkill>>,
     /// The install-from-GitHub form fields.
     pub skill_repo_input: String,
     pub skill_name_input: String,
@@ -860,8 +865,10 @@ pub struct App {
     pub skill_scope: SkillScopeVm,
     pub skill_all: bool,
     pub skill_force: bool,
-    /// The Git repository root that project-scope `gh skill` commands run in.
-    pub skill_project_root: Option<PathBuf>,
+    /// The selected project/folder and its cached Git root.
+    pub skill_project_path: Option<PathBuf>,
+    pub skill_project_git_root: Option<PathBuf>,
+    pub skill_project_initialized: bool,
     pub modules: Loadable<Vec<Module>>,
     pub dialog_modules: Loadable<Vec<Module>>,
     pub modal: Modal,
@@ -1038,6 +1045,8 @@ pub enum Message {
     InstallSkillFromRepo,
     PreviewSkillUpdate,
     UpdateSkills,
+    SkillProjectSelected(String),
+    ChooseSkillProjectFolder,
     ChangelogTargetChanged(String),
     LoadChangelog,
     ToggleRawChangelog,
@@ -1125,7 +1134,9 @@ pub enum Message {
     DiagnoseProxyLoaded(Result<String, UnityError>),
     DiagnoseAcceleratorLoaded(Result<String, UnityError>),
     DiagnoseUpdateLoaded(Result<String, UnityError>),
-    SkillListLoaded(Result<Vec<GhSkill>, UnityError>),
+    SkillUserListLoaded(Result<Vec<GhSkill>, UnityError>),
+    SkillProjectListLoaded(Result<Vec<GhSkill>, UnityError>),
+    SkillProjectFolderPicked(Option<PathBuf>),
     PruneLoaded(Result<PruneReport, UnityError>),
     VerifyLoaded(Result<EditorVerifyRead, UnityError>),
     ToolIdentityLoaded(ToolId, Result<ToolIdentity, UnityError>),
@@ -1248,6 +1259,8 @@ impl From<UiAction> for Message {
             UiAction::InstallSkillFromRepo => Self::InstallSkillFromRepo,
             UiAction::PreviewSkillUpdate => Self::PreviewSkillUpdate,
             UiAction::UpdateSkills => Self::UpdateSkills,
+            UiAction::SkillProjectSelected(path) => Self::SkillProjectSelected(path),
+            UiAction::ChooseSkillProjectFolder => Self::ChooseSkillProjectFolder,
             UiAction::ChangelogTargetChanged(target) => Self::ChangelogTargetChanged(target),
             UiAction::LoadChangelog => Self::LoadChangelog,
             UiAction::ToggleRawChangelog => Self::ToggleRawChangelog,
@@ -1318,6 +1331,7 @@ impl App {
             }
         }
 
+        let skill_project = git_repo_root_context();
         let mut app = Self {
             cli: cli.clone(),
             jobs: JobManager::with_sink(cli.advisory_sink()),
@@ -1376,19 +1390,22 @@ impl App {
             diagnose_proxy: Loadable::default(),
             diagnose_accelerator: Loadable::default(),
             diagnose_update: Loadable::default(),
-            skill_rows: Loadable::default(),
+            skill_user_rows: Loadable::default(),
+            skill_project_rows: Loadable::default(),
             skill_repo_input: String::new(),
             skill_name_input: String::new(),
             skill_version_input: String::new(),
             skill_agent_input: String::new(),
-            skill_scope: if git_repo_root_context().is_some() {
+            skill_scope: if skill_project.is_some() {
                 SkillScopeVm::Project
             } else {
                 SkillScopeVm::User
             },
             skill_all: false,
             skill_force: false,
-            skill_project_root: git_repo_root_context(),
+            skill_project_path: skill_project.clone(),
+            skill_project_git_root: skill_project,
+            skill_project_initialized: true,
             modules: Loadable::default(),
             dialog_modules: Loadable::default(),
             modal: Modal::None,
@@ -2039,19 +2056,39 @@ impl App {
                 self.note_diagnose_result(ReadKind::DiagnoseUpdate, result);
                 Task::none()
             }
-            Message::SkillListLoaded(result) => {
+            Message::SkillUserListLoaded(result) => {
                 match result {
                     Ok(rows) => {
-                        self.skill_rows.succeeded(rows);
-                        self.clear_retry(ReadKind::SkillList);
+                        self.skill_user_rows.succeeded(rows);
+                        self.clear_retry(ReadKind::SkillUserList);
                     }
                     Err(error) => {
-                        self.skill_rows.failed(error);
-                        self.note_read_failed(ReadKind::SkillList);
+                        self.skill_user_rows.failed(error);
+                        self.note_read_failed(ReadKind::SkillUserList);
                     }
                 }
                 Task::none()
             }
+            Message::SkillProjectListLoaded(result) => {
+                match result {
+                    Ok(rows) => {
+                        self.skill_project_rows.succeeded(rows);
+                        self.clear_retry(ReadKind::SkillProjectList);
+                    }
+                    Err(error) => {
+                        self.skill_project_rows.failed(error);
+                        self.note_read_failed(ReadKind::SkillProjectList);
+                    }
+                }
+                Task::none()
+            }
+            Message::SkillProjectSelected(path) => self.select_skill_project(PathBuf::from(path)),
+            Message::ChooseSkillProjectFolder => Task::perform(
+                pick_skill_project_folder(),
+                Message::SkillProjectFolderPicked,
+            ),
+            Message::SkillProjectFolderPicked(Some(path)) => self.select_skill_project(path),
+            Message::SkillProjectFolderPicked(None) => Task::none(),
             Message::SkillRepositoryChanged(value) => {
                 self.skill_repo_input = value;
                 Task::none()
@@ -2069,10 +2106,10 @@ impl App {
                 Task::none()
             }
             Message::SkillScopeChanged(scope) => {
-                if scope == SkillScopeVm::Project && self.skill_project_root.is_none() {
+                if scope == SkillScopeVm::Project && self.skill_project_git_root.is_none() {
                     self.skill_scope = SkillScopeVm::User;
                     self.set_notice(Notice::error(
-                        "Project scope needs a Git repository context. Launch the Hub from a Git repository or choose User scope.",
+                        "Select a project in a Git repository before using project scope.",
                     ));
                 } else {
                     self.skill_scope = scope;
@@ -4030,15 +4067,19 @@ impl App {
         }
         // Adapter/gh failures on the Skills list have no CLI remediation entry,
         // but the read has its own retry target; keep the Retry action honest.
-        if action.is_none()
-            && matches!(&context, ErrorContext::Read(kind) if *kind == ReadKind::SkillList)
-            && self.retry_targets.contains_key(ReadKind::SkillList.id())
-        {
-            action = Some(ErrorActionVm {
-                label: "Retry".to_string(),
-                command: None,
-                kind: ErrorActionKind::Retry(ReadKind::SkillList.id().to_string()),
-            });
+        if action.is_none() {
+            if let ErrorContext::Read(
+                kind @ (ReadKind::SkillUserList | ReadKind::SkillProjectList),
+            ) = &context
+            {
+                if self.retry_targets.contains_key(kind.id()) {
+                    action = Some(ErrorActionVm {
+                        label: "Retry".to_string(),
+                        command: None,
+                        kind: ErrorActionKind::Retry(kind.id().to_string()),
+                    });
+                }
+            }
         }
 
         UiError {
@@ -4220,10 +4261,13 @@ impl App {
                 self.diagnose_update.begin();
                 load_diagnose(self.cli.clone(), CliDiagnose::Update)
             }
-            RetryRequest::Read(ReadKind::SkillList) => {
-                self.skill_project_root = git_repo_root_context();
-                self.skill_rows.begin();
-                load_skill_list(self.skill_project_root.clone())
+            RetryRequest::Read(ReadKind::SkillUserList) => {
+                self.skill_user_rows.begin();
+                load_skill_list_scoped(GhSkillScope::User, None)
+            }
+            RetryRequest::Read(ReadKind::SkillProjectList) => {
+                self.skill_project_rows.begin();
+                load_skill_list_scoped(GhSkillScope::Project, self.skill_project_git_root.clone())
             }
             RetryRequest::Read(ReadKind::Prune) => {
                 self.prune.begin();
@@ -4767,18 +4811,106 @@ impl App {
         load_doctor(self.cli.clone())
     }
 
-    /// Loads the installed skills list through `gh skill list`.
+    /// Loads registered projects, user-scope skills, and the selected
+    /// project's skills. The selected project is initialized once and kept
+    /// across navigation, Refresh, and job-completion reloads.
     fn load_skills_page(&mut self, force: bool) -> Task<Message> {
-        self.skill_project_root = git_repo_root_context();
-        if self.skill_scope == SkillScopeVm::Project && self.skill_project_root.is_none() {
-            self.skill_scope = SkillScopeVm::User;
+        if !self.skill_project_initialized {
+            let root = git_repo_root_context();
+            self.skill_project_path = root.clone();
+            self.skill_project_git_root = root;
+            self.skill_project_initialized = true;
         }
-        if self.skill_rows.should_start(force) {
-            self.skill_rows.begin();
-            load_skill_list(self.skill_project_root.clone())
+        let mut tasks = Vec::new();
+        if self.projects.should_start(force) {
+            self.projects.begin();
+            tasks.push(load_projects(self.cli.clone()));
+        }
+        if self.skill_user_rows.should_start(force) {
+            self.skill_user_rows.begin();
+            tasks.push(load_skill_list_scoped(GhSkillScope::User, None));
+        }
+        if let Some(root) = self.skill_project_git_root.clone() {
+            if self.skill_project_rows.should_start(force) {
+                self.skill_project_rows.begin();
+                tasks.push(load_skill_list_scoped(GhSkillScope::Project, Some(root)));
+            }
         } else {
-            Task::none()
+            self.skill_project_rows = Loadable::default();
         }
+        Task::batch(tasks)
+    }
+
+    fn select_skill_project(&mut self, path: PathBuf) -> Task<Message> {
+        if !path.is_dir() {
+            self.set_notice(Notice::error(format!(
+                "The selected project folder does not exist: {}",
+                path.display()
+            )));
+            return Task::none();
+        }
+        self.skill_project_path = Some(path.clone());
+        self.skill_project_git_root = git_repo_root(&path);
+        self.skill_project_rows = Loadable::default();
+        self.load_skills_page(false)
+    }
+
+    fn skill_scope_cwd(&self, scope: SkillScopeVm) -> Option<PathBuf> {
+        match scope {
+            SkillScopeVm::Project => self.skill_project_git_root.clone(),
+            SkillScopeVm::User => dirs::home_dir(),
+        }
+    }
+
+    fn skill_update_cwd(&self) -> Option<PathBuf> {
+        self.skill_project_git_root.clone().or_else(dirs::home_dir)
+    }
+
+    fn skill_project_options_vm(&self) -> Vec<SkillProjectOptionVm> {
+        let mut options = Vec::new();
+        if let Some(projects) = self.projects.data.as_ref() {
+            for project in projects {
+                let path = project.path.trim();
+                if path.is_empty() {
+                    continue;
+                }
+                let title = if project.title.trim().is_empty() {
+                    Path::new(path)
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or(path)
+                        .to_string()
+                } else {
+                    project.title.trim().to_string()
+                };
+                let git_root =
+                    git_repo_root(Path::new(path)).map(|root| root.display().to_string());
+                options.push(SkillProjectOptionVm {
+                    path: path.to_string(),
+                    label: format!("{title} — {path}"),
+                    git_root,
+                    registered: true,
+                });
+            }
+        }
+        if let Some(selected) = &self.skill_project_path {
+            let selected = selected.display().to_string();
+            if !options.iter().any(|option| option.path == selected) {
+                options.insert(
+                    0,
+                    SkillProjectOptionVm {
+                        label: format!("Selected folder — {selected}"),
+                        path: selected,
+                        git_root: self
+                            .skill_project_git_root
+                            .as_ref()
+                            .map(|root| root.display().to_string()),
+                        registered: false,
+                    },
+                );
+            }
+        }
+        options
     }
 
     /// Builds the validated install options without spawning anything.
@@ -4787,7 +4919,7 @@ impl App {
             SkillScopeVm::Project => GhSkillScope::Project,
             SkillScopeVm::User => GhSkillScope::User,
         };
-        if scope == GhSkillScope::Project && self.skill_project_root.is_none() {
+        if scope == GhSkillScope::Project && self.skill_project_git_root.is_none() {
             return Err(UnityError::invalid_input(
                 "Project scope needs a Git repository context. Launch the Hub from a Git repository or choose User scope.",
             ));
@@ -4823,7 +4955,12 @@ impl App {
             }
         };
         let cli = ToolCli { name: "gh" };
-        match gh_skill::install_spec(&cli, &options, self.skill_project_root.as_deref()) {
+        let scope_vm = match options.scope {
+            GhSkillScope::Project => SkillScopeVm::Project,
+            GhSkillScope::User => SkillScopeVm::User,
+        };
+        let cwd = self.skill_scope_cwd(scope_vm);
+        match gh_skill::install_spec(&cli, &options, cwd.as_deref()) {
             Ok(spec) => {
                 let _ = self.start_job("gh-skill-install", spec);
             }
@@ -4839,12 +4976,8 @@ impl App {
             return Task::none();
         }
         let cli = ToolCli { name: "gh" };
-        match gh_skill::update_spec(
-            &cli,
-            dry_run,
-            self.skill_force,
-            self.skill_project_root.as_deref(),
-        ) {
+        let cwd = self.skill_update_cwd();
+        match gh_skill::update_spec(&cli, dry_run, self.skill_force, cwd.as_deref()) {
             Ok(spec) => {
                 let _ = self.start_job("gh-skill-update", spec);
             }
@@ -4855,10 +4988,9 @@ impl App {
 
     fn skills_vm(&self) -> SkillsVm {
         let job_running = self.job_running();
-        let project_scope_available = self.skill_project_root.is_some();
+        let project_scope_available = self.skill_project_git_root.is_some();
         let project_scope_note = (!project_scope_available).then(|| {
-            "Project scope needs a Git repository context. Launch the Hub from a Git repository or use User scope."
-                .to_string()
+            "Select a project in a Git repository to install project-scope skills.".to_string()
         });
         let scope = if self.skill_scope == SkillScopeVm::Project && !project_scope_available {
             SkillScopeVm::User
@@ -4909,20 +5041,82 @@ impl App {
         let update_command = CommandSpec::new("gh", self.skill_update_args(false)).display();
         let update_dry_run_command = CommandSpec::new("gh", self.skill_update_args(true)).display();
 
-        let row_vms = self
-            .skill_rows
-            .data
-            .as_ref()
-            .map(|rows| rows.iter().map(skills::skill_row_vm).collect::<Vec<_>>());
-        let export = row_vms
+        let user_row_vms = self.skill_user_rows.data.as_ref().map(|rows| {
+            rows.iter()
+                .map(|skill| skills::skill_row_vm(skill, SkillScopeVm::User))
+                .collect::<Vec<_>>()
+        });
+        let project_row_vms = self.skill_project_rows.data.as_ref().map(|rows| {
+            rows.iter()
+                .map(|skill| skills::skill_row_vm(skill, SkillScopeVm::Project))
+                .collect::<Vec<_>>()
+        });
+        let user_export = user_row_vms
             .as_deref()
             .map(skills::export_install_commands)
             .unwrap_or_default();
+        let project_export = project_row_vms
+            .as_deref()
+            .map(skills::export_install_commands)
+            .unwrap_or_default();
+        let project_options = self.skill_project_options_vm();
+        let selected_path = self
+            .skill_project_path
+            .as_ref()
+            .map(|path| path.display().to_string());
+        let selected_label = selected_path.as_ref().map(|selected| {
+            project_options
+                .iter()
+                .find(|option| &option.path == selected)
+                .map(|option| option.label.clone())
+                .unwrap_or_else(|| format!("Selected folder — {selected}"))
+        });
+        let project_git_root = self
+            .skill_project_git_root
+            .as_ref()
+            .map(|path| path.display().to_string());
+        let project_note = match (&self.skill_project_path, &self.skill_project_git_root) {
+            (None, _) => Some("Choose a project or folder to inspect project-scope skills.".to_string()),
+            (Some(path), None) if !path.is_dir() => Some(format!(
+                "The selected folder no longer exists: {}",
+                path.display()
+            )),
+            (Some(_), None) => Some(
+                "The selected folder is not inside a Git repository; project-scope skills require a Git repository."
+                    .to_string(),
+            ),
+            _ => None,
+        };
+        let update_cwd_note = self.skill_update_cwd().map(|cwd| {
+            if self.skill_project_git_root.is_some() {
+                format!("Runs in selected project root {}", cwd.display())
+            } else {
+                format!("Runs in {} (user skills only)", cwd.display())
+            }
+        });
 
         SkillsVm {
-            skills: self.load_state(ReadKind::SkillList, &self.skill_rows, |rows| {
-                rows.iter().map(skills::skill_row_vm).collect()
+            user_skills: self.load_state(ReadKind::SkillUserList, &self.skill_user_rows, |rows| {
+                rows.iter()
+                    .map(|skill| skills::skill_row_vm(skill, SkillScopeVm::User))
+                    .collect()
             }),
+            project_skills: self.load_state(
+                ReadKind::SkillProjectList,
+                &self.skill_project_rows,
+                |rows| {
+                    rows.iter()
+                        .map(|skill| skills::skill_row_vm(skill, SkillScopeVm::Project))
+                        .collect()
+                },
+            ),
+            project: SkillProjectVm {
+                options: project_options,
+                selected_path,
+                selected_label,
+                git_root: project_git_root,
+                note: project_note,
+            },
             install: SkillInstallFormVm {
                 repository: self.skill_repo_input.clone(),
                 repository_error,
@@ -4935,7 +5129,7 @@ impl App {
                 scope,
                 project_scope_available,
                 project_scope_path: self
-                    .skill_project_root
+                    .skill_project_git_root
                     .as_ref()
                     .map(|path| path.display().to_string()),
                 project_scope_note,
@@ -4946,8 +5140,10 @@ impl App {
             },
             update_command,
             update_dry_run_command,
+            update_cwd_note,
             job_running,
-            export,
+            user_export,
+            project_export,
         }
     }
 
@@ -8533,6 +8729,14 @@ async fn pick_project_folder() -> Option<PathBuf> {
         .map(|handle| handle.path().to_path_buf())
 }
 
+async fn pick_skill_project_folder() -> Option<PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .set_title("Choose a project folder or Git repository")
+        .pick_folder()
+        .await
+        .map(|handle| handle.path().to_path_buf())
+}
+
 fn load_doctor(cli: UnityCli) -> Task<Message> {
     Task::perform(run_blocking(move || cli.doctor()), Message::DoctorLoaded)
 }
@@ -8544,13 +8748,16 @@ fn load_environment(cli: UnityCli) -> Task<Message> {
     )
 }
 
-fn load_skill_list(cwd: Option<PathBuf>) -> Task<Message> {
+fn load_skill_list_scoped(scope: GhSkillScope, cwd: Option<PathBuf>) -> Task<Message> {
     Task::perform(
         run_blocking(move || {
             let cli = ToolCli { name: "gh" };
-            gh_skill::list(&cli, cwd.as_deref())
+            gh_skill::list_scoped(&cli, Some(scope), cwd.as_deref())
         }),
-        Message::SkillListLoaded,
+        move |result| match scope {
+            GhSkillScope::User => Message::SkillUserListLoaded(result),
+            GhSkillScope::Project => Message::SkillProjectListLoaded(result),
+        },
     )
 }
 
@@ -12496,7 +12703,8 @@ mod tests {
     fn skills_vm_exposes_project_scope_only_with_git_root() {
         let (mut app, _) = App::boot();
         app.page = Page::Skills;
-        app.skill_project_root = None;
+        app.skill_project_path = None;
+        app.skill_project_git_root = None;
         app.skill_scope = SkillScopeVm::Project;
 
         let vm = app.view_model();
@@ -12507,7 +12715,8 @@ mod tests {
         assert!(skills.install.project_scope_note.is_some());
         assert_eq!(skills.install.scope, SkillScopeVm::User);
 
-        app.skill_project_root = Some(PathBuf::from("/home/ada/Games/Orbital"));
+        app.skill_project_path = Some(PathBuf::from("/home/ada/Games/Orbital"));
+        app.skill_project_git_root = Some(PathBuf::from("/home/ada/Games/Orbital"));
         app.skill_scope = SkillScopeVm::Project;
         let vm = app.view_model();
         let PageVm::Skills(skills) = &vm.page else {
@@ -12555,7 +12764,7 @@ mod tests {
     fn skills_vm_maps_rows_export_and_warnings() {
         let (mut app, _) = App::boot();
         app.page = Page::Skills;
-        app.skill_rows.data = Some(vec![
+        app.skill_user_rows.data = Some(vec![
             GhSkill {
                 skill_name: "gh".to_string(),
                 source_url: "https://github.com/cli/cli".to_string(),
@@ -12575,15 +12784,15 @@ mod tests {
         let PageVm::Skills(skills) = &vm.page else {
             panic!("expected the Skills page");
         };
-        let rows = skills.skills.data().expect("rows");
+        let rows = skills.user_skills.data().expect("rows");
         assert_eq!(rows.len(), 2);
         assert!(rows[0].github_backed);
         assert!(!rows[1].github_backed);
         assert!(rows[1].warning.is_some());
-        assert_eq!(skills.export.included, 1);
-        assert_eq!(skills.export.skipped, vec!["local".to_string()]);
+        assert_eq!(skills.user_export.included, 1);
+        assert_eq!(skills.user_export.skipped, vec!["local".to_string()]);
         assert_eq!(
-            skills.export.command,
+            skills.user_export.command,
             "gh skill install cli/cli gh@v2.106.1 --scope user --agent codex"
         );
     }
@@ -12592,7 +12801,7 @@ mod tests {
     fn project_scope_action_is_rejected_without_a_git_root() {
         let (mut app, _) = App::boot();
         app.page = Page::Skills;
-        app.skill_project_root = None;
+        app.skill_project_git_root = None;
         app.skill_scope = SkillScopeVm::User;
         let _ = app.update(Message::SkillScopeChanged(SkillScopeVm::Project));
         assert_eq!(app.skill_scope, SkillScopeVm::User);
@@ -12608,7 +12817,7 @@ mod tests {
         app.skill_version_input = "v2.106.1".to_string();
         app.skill_agent_input = "opencode".to_string();
         app.skill_scope = SkillScopeVm::User;
-        app.skill_project_root = None;
+        app.skill_project_git_root = None;
 
         let options = app.skill_install_options().expect("valid options");
         assert_eq!(options.repository, "cli/cli");
@@ -12703,16 +12912,16 @@ mod tests {
     fn skill_list_retry_is_read_kind_scoped() {
         let mut app = connected_app("1.0.0-beta.17");
         app.page = Page::Skills;
-        app.skill_rows.error = Some(UnityError::new("TIMEOUT", "The read timed out."));
-        app.note_read_failed(ReadKind::SkillList);
+        app.skill_user_rows.error = Some(UnityError::new("TIMEOUT", "The read timed out."));
+        app.note_read_failed(ReadKind::SkillUserList);
 
         let vm = app.view_model();
         let PageVm::Skills(skills) = &vm.page else {
             panic!("expected the Skills page");
         };
         assert_eq!(
-            retry_kind(&skills.skills),
-            &ErrorActionKind::Retry("read:skill-list".to_string())
+            retry_kind(&skills.user_skills),
+            &ErrorActionKind::Retry("read:skill-user-list".to_string())
         );
     }
 
@@ -12720,7 +12929,9 @@ mod tests {
     fn a_finished_gh_skill_job_reloads_the_list() {
         let mut app = connected_app("1.0.0-beta.17");
         app.page = Page::Skills;
-        app.skill_rows.data = Some(Vec::new());
+        app.skill_user_rows.data = Some(Vec::new());
+        app.skill_project_rows.data = Some(Vec::new());
+        app.skill_project_git_root = Some(PathBuf::from("/home/ada/Games/Orbital"));
 
         let _ = app.handle_finished_job(
             "gh-skill-install".to_string(),
@@ -12729,7 +12940,8 @@ mod tests {
             None,
         );
 
-        assert!(app.skill_rows.loading);
+        assert!(app.skill_user_rows.loading);
+        assert!(app.skill_project_rows.loading);
     }
     #[test]
     fn toolchain_vm_exposes_unity_details_update_flow_and_license() {
@@ -12873,19 +13085,205 @@ mod tests {
     fn skill_list_failed_read_offers_a_retry_action() {
         let mut app = connected_app("1.0.0-beta.17");
         app.page = Page::Skills;
-        app.skill_rows.error = Some(UnityError::new(
+        app.skill_user_rows.error = Some(UnityError::new(
             "UNEXPECTED_OUTPUT",
             "The GitHub CLI skill list returned JSON the app could not read.",
         ));
-        app.note_read_failed(ReadKind::SkillList);
+        app.note_read_failed(ReadKind::SkillUserList);
         let vm = app.view_model();
         let PageVm::Skills(skills) = &vm.page else {
             panic!("expected the Skills page");
         };
-        let error = skills.skills.error().expect("skills error");
+        let error = skills.user_skills.error().expect("skills error");
         assert_eq!(
             error.action.as_ref().map(|action| &action.kind),
-            Some(&ErrorActionKind::Retry("read:skill-list".to_string()))
+            Some(&ErrorActionKind::Retry("read:skill-user-list".to_string()))
         );
+    }
+    fn temp_git_repo(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "unity-rust-hub-skill-project-{name}-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        root
+    }
+
+    #[test]
+    fn skills_project_selection_initializes_once_and_persists() {
+        let repo = temp_git_repo("persist");
+        let nested = repo.join("Games").join("Orbital");
+        std::fs::create_dir_all(&nested).unwrap();
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.skill_project_initialized = true;
+        app.skill_project_path = Some(repo.clone());
+        app.skill_project_git_root = Some(repo.clone());
+
+        let _ = app.update(Message::Navigate(Page::Skills));
+        let _ = app.update(Message::Refresh);
+        let _ = app.load_skills_page(true);
+        assert_eq!(app.skill_project_path.as_deref(), Some(repo.as_path()));
+        assert_eq!(app.skill_project_git_root.as_deref(), Some(repo.as_path()));
+
+        let _ = app.update(Message::SkillProjectFolderPicked(Some(nested.clone())));
+        assert_eq!(app.skill_project_path.as_deref(), Some(nested.as_path()));
+        assert_eq!(app.skill_project_git_root.as_deref(), Some(repo.as_path()));
+
+        let _ = app.update(Message::Navigate(Page::Skills));
+        assert_eq!(app.skill_project_path.as_deref(), Some(nested.as_path()));
+        std::fs::remove_dir_all(repo).ok();
+    }
+
+    #[test]
+    fn selecting_project_resets_and_loads_project_read_only() {
+        let repo = temp_git_repo("reset");
+        let user_data = vec![GhSkill {
+            skill_name: "user-skill".to_string(),
+            scope: "user".to_string(),
+            ..GhSkill::default()
+        }];
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.skill_user_rows.data = Some(user_data);
+        app.skill_project_rows.data = Some(Vec::new());
+
+        let _ = app.update(Message::SkillProjectFolderPicked(Some(repo.clone())));
+        assert!(app.skill_project_rows.loading);
+        assert!(!app.skill_user_rows.loading);
+        assert_eq!(app.skill_user_rows.data.as_ref().map(Vec::len), Some(1));
+        assert_eq!(app.skill_project_git_root.as_deref(), Some(repo.as_path()));
+        let vm = app.skills_vm();
+        assert!(vm
+            .project
+            .options
+            .iter()
+            .any(|option| option.path == repo.display().to_string()));
+        std::fs::remove_dir_all(repo).ok();
+    }
+
+    #[test]
+    fn skill_reads_are_independent_and_retry_scoped() {
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.skill_user_rows.error = Some(UnityError::new("TIMEOUT", "The read timed out."));
+        app.skill_project_rows.error = Some(UnityError::new("TIMEOUT", "The read timed out."));
+        app.note_read_failed(ReadKind::SkillUserList);
+        app.note_read_failed(ReadKind::SkillProjectList);
+
+        let vm = app.skills_vm();
+        assert_eq!(
+            vm.user_skills
+                .error()
+                .and_then(|error| error.action.as_ref())
+                .map(|action| &action.kind),
+            Some(&ErrorActionKind::Retry("read:skill-user-list".to_string()))
+        );
+        assert_eq!(
+            vm.project_skills
+                .error()
+                .and_then(|error| error.action.as_ref())
+                .map(|action| &action.kind),
+            Some(&ErrorActionKind::Retry(
+                "read:skill-project-list".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn project_scope_install_uses_selected_git_root() {
+        let repo = temp_git_repo("install");
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.skill_scope = SkillScopeVm::Project;
+        app.skill_project_path = Some(repo.clone());
+        app.skill_project_git_root = Some(repo.clone());
+        app.skill_repo_input = "cli/cli".to_string();
+        app.skill_name_input = "gh".to_string();
+
+        let vm = app.skills_vm();
+        assert!(vm.install.project_scope_available);
+        assert_eq!(
+            vm.install.project_scope_path.as_deref(),
+            Some(repo.to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            app.skill_scope_cwd(SkillScopeVm::Project).as_deref(),
+            Some(repo.as_path())
+        );
+        assert_eq!(app.skill_update_cwd().as_deref(), Some(repo.as_path()));
+        assert!(app.skill_install_options().is_ok());
+
+        app.skill_project_path = None;
+        app.skill_project_git_root = None;
+        let vm = app.skills_vm();
+        assert!(!vm.install.project_scope_available);
+        assert!(vm.install.project_scope_note.is_some());
+        assert!(app.skill_install_options().is_err());
+        std::fs::remove_dir_all(repo).ok();
+    }
+
+    #[test]
+    fn skills_vm_exposes_separate_exports_and_project_picker() {
+        let repo = temp_git_repo("exports");
+        let mut app = connected_app("1.0.0-beta.17");
+        app.page = Page::Skills;
+        app.skill_project_initialized = true;
+        app.skill_project_path = Some(repo.clone());
+        app.skill_project_git_root = Some(repo.clone());
+        app.projects.data = Some(vec![
+            project("Orbital", repo.to_string_lossy().as_ref(), "6000.3.15f1"),
+            project("Other", "/tmp/other-project", "6000.3.15f1"),
+        ]);
+        app.skill_user_rows.data = Some(vec![GhSkill {
+            skill_name: "user-skill".to_string(),
+            source_url: "https://github.com/cli/cli".to_string(),
+            scope: "user".to_string(),
+            version: "v1.0.0".to_string(),
+            path: "/home/ada/.config/opencode/skills/user-skill".to_string(),
+            agent_hosts: vec!["opencode".to_string()],
+            ..GhSkill::default()
+        }]);
+        app.skill_project_rows.data = Some(vec![GhSkill {
+            skill_name: "project-skill".to_string(),
+            source_url: "https://github.com/owner/repo".to_string(),
+            scope: "project".to_string(),
+            path: format!("{}/.agents/skills/project-skill", repo.display()),
+            agent_hosts: vec!["universal".to_string()],
+            ..GhSkill::default()
+        }]);
+
+        let vm = app.skills_vm();
+        assert_eq!(vm.user_skills.data().map(Vec::len), Some(1));
+        assert_eq!(vm.project_skills.data().map(Vec::len), Some(1));
+        assert!(vm
+            .user_export
+            .command
+            .contains("gh skill install cli/cli user-skill@v1.0.0"));
+        assert!(!vm.user_export.command.contains("project-skill"));
+        assert!(vm
+            .project_export
+            .command
+            .contains("gh skill install owner/repo project-skill"));
+        assert!(!vm.project_export.command.contains("user-skill"));
+        assert_eq!(
+            vm.project.git_root.as_deref(),
+            Some(repo.to_string_lossy().as_ref())
+        );
+        assert!(vm
+            .project
+            .options
+            .iter()
+            .any(|option| option.label.contains("Orbital")));
+        assert!(vm
+            .project
+            .options
+            .iter()
+            .any(|option| option.path == repo.display().to_string()));
+        assert!(vm
+            .update_cwd_note
+            .as_deref()
+            .is_some_and(|note| note.contains(repo.to_string_lossy().as_ref())));
+        std::fs::remove_dir_all(repo).ok();
     }
 }

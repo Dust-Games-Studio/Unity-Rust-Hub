@@ -718,12 +718,40 @@ pub struct ProjectRowVm {
 /// into a copyable `gh skill install` block.
 #[derive(Debug, Clone)]
 pub struct SkillsVm {
-    pub skills: LoadState<Vec<SkillRowVm>>,
+    /// Installed skills in the user scope (`~/.config/...`, `~/.agents/...`).
+    pub user_skills: LoadState<Vec<SkillRowVm>>,
+    /// Installed skills in the selected project's scope.
+    pub project_skills: LoadState<Vec<SkillRowVm>>,
+    /// The selected project and the project choices available in the picker.
+    pub project: SkillProjectVm,
     pub install: SkillInstallFormVm,
     pub update_command: String,
     pub update_dry_run_command: String,
+    pub update_cwd_note: Option<String>,
     pub job_running: bool,
-    pub export: SkillExportVm,
+    pub user_export: SkillExportVm,
+    pub project_export: SkillExportVm,
+}
+
+/// The selected project/context and the picker's choices.
+#[derive(Debug, Clone, Default)]
+pub struct SkillProjectVm {
+    pub options: Vec<SkillProjectOptionVm>,
+    pub selected_path: Option<String>,
+    pub selected_label: Option<String>,
+    /// The selected path's resolved Git root, when it is inside a repository.
+    pub git_root: Option<String>,
+    /// Why project-scope skills cannot be read for the current selection.
+    pub note: Option<String>,
+}
+
+/// One project/folder choice in the Skills project picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillProjectOptionVm {
+    pub path: String,
+    pub label: String,
+    pub git_root: Option<String>,
+    pub registered: bool,
 }
 
 /// One installed skill from `gh skill list --json`.
@@ -731,6 +759,7 @@ pub struct SkillsVm {
 pub struct SkillRowVm {
     pub name: String,
     pub scope: String,
+    pub scope_kind: SkillScopeVm,
     pub version: String,
     pub pinned: bool,
     pub path: String,
@@ -739,6 +768,10 @@ pub struct SkillRowVm {
     pub repository: Option<String>,
     pub github_backed: bool,
     pub agent_hosts: Vec<String>,
+    /// True when the skill directory lives under `.agents/skills`.
+    pub cross_agent: bool,
+    /// Recommendation to move an agent-specific skill to `.agents/skills`.
+    pub migration_hint: Option<String>,
     /// Explains why this skill cannot be updated or exported.
     pub warning: Option<String>,
 }

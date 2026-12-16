@@ -1,20 +1,45 @@
 //! Pure mapping and export helpers for the Skills screen.
 
+use std::path::Path;
+
 use unity_core::models::GhSkill;
 use unity_core::toolchain::gh_skill::github_repo_from_source_url;
 use unity_core::versions::{
     validate_gh_skill_agent, validate_gh_skill_token, validate_gh_skill_version,
     validate_github_repository,
 };
-use unity_hub_model::{SkillExportVm, SkillRowVm};
+use unity_hub_model::{SkillExportVm, SkillRowVm, SkillScopeVm};
+
+/// True when the skill directory lives under a `.agents/skills` folder.
+pub fn is_agents_folder_path(path: &str) -> bool {
+    let mut previous_agents = false;
+    for component in Path::new(path).components() {
+        let text = component.as_os_str().to_string_lossy();
+        if previous_agents && text == "skills" {
+            return true;
+        }
+        previous_agents = text == ".agents";
+    }
+    false
+}
 
 /// Maps one `gh skill list` row into the screen contract, flagging skills
-/// that are not backed by a parseable GitHub repository.
-pub fn skill_row_vm(skill: &GhSkill) -> SkillRowVm {
+/// that are not backed by a parseable GitHub repository and recommending
+/// migration for agent-specific locations.
+pub fn skill_row_vm(skill: &GhSkill, scope: SkillScopeVm) -> SkillRowVm {
     let repository = github_repo_from_source_url(&skill.source_url);
     let github_backed = repository.is_some();
     let warning = (!github_backed).then(|| {
         "Not installed from a GitHub repository: `gh skill update` cannot update it and the export leaves it out.".to_string()
+    });
+    let cross_agent = is_agents_folder_path(&skill.path);
+    let migration_hint = (!cross_agent).then(|| match scope {
+        SkillScopeVm::User => {
+            "Agent-specific location. Recommended: migrate to `~/.agents/skills` so every compatible agent can use it.".to_string()
+        }
+        SkillScopeVm::Project => {
+            "Agent-specific location. Recommended: migrate to `.agents/skills` in this project so every compatible agent can use it.".to_string()
+        }
     });
     let name = if skill.skill_name.trim().is_empty() {
         "unknown skill".to_string()
@@ -24,6 +49,7 @@ pub fn skill_row_vm(skill: &GhSkill) -> SkillRowVm {
     SkillRowVm {
         name,
         scope: skill.scope.clone(),
+        scope_kind: scope,
         version: skill.version.clone(),
         pinned: skill.pinned,
         path: skill.path.clone(),
@@ -31,6 +57,8 @@ pub fn skill_row_vm(skill: &GhSkill) -> SkillRowVm {
         repository,
         github_backed,
         agent_hosts: skill.agent_hosts.clone(),
+        cross_agent,
+        migration_hint,
         warning,
     }
 }
@@ -178,6 +206,15 @@ mod tests {
     use unity_core::models::GhSkill;
     use unity_hub_model::SkillRowVm;
 
+    fn row(skill: &GhSkill) -> SkillRowVm {
+        let scope = if skill.scope == "project" {
+            SkillScopeVm::Project
+        } else {
+            SkillScopeVm::User
+        };
+        skill_row_vm(skill, scope)
+    }
+
     fn gh_skill(
         name: &str,
         source: &str,
@@ -199,7 +236,7 @@ mod tests {
 
     #[test]
     fn skill_row_vm_flags_missing_github_source() {
-        let local = skill_row_vm(&gh_skill(
+        let local = row(&gh_skill(
             "local-skill",
             "",
             "user",
@@ -214,7 +251,7 @@ mod tests {
             .as_deref()
             .is_some_and(|warning| warning.contains("GitHub")));
 
-        let github = skill_row_vm(&gh_skill(
+        let github = row(&gh_skill(
             "gh",
             "https://github.com/cli/cli",
             "user",
@@ -230,7 +267,7 @@ mod tests {
     #[test]
     fn export_install_commands_sorted_and_skips_non_github() {
         let rows = vec![
-            skill_row_vm(&gh_skill(
+            row(&gh_skill(
                 "zeta",
                 "https://github.com/vercel-labs/skills",
                 "user",
@@ -238,7 +275,7 @@ mod tests {
                 false,
                 &["warp", "codex"],
             )),
-            skill_row_vm(&gh_skill(
+            row(&gh_skill(
                 "gh",
                 "https://github.com/cli/cli",
                 "project",
@@ -246,8 +283,8 @@ mod tests {
                 true,
                 &["opencode"],
             )),
-            skill_row_vm(&gh_skill("local", "", "user", "", false, &[])),
-            skill_row_vm(&gh_skill(
+            row(&gh_skill("local", "", "user", "", false, &[])),
+            row(&gh_skill(
                 "pinned-no-version",
                 "https://github.com/owner/repo",
                 "user",
@@ -267,8 +304,7 @@ mod tests {
             "gh skill install cli/cli gh --pin v2.106.1 --scope project --agent opencode\ngh skill install owner/repo pinned-no-version --scope user\ngh skill install vercel-labs/skills zeta@v1.10.1 --scope user --agent codex"
         );
 
-        let empty: Vec<SkillRowVm> =
-            vec![skill_row_vm(&gh_skill("local", "", "user", "", false, &[]))];
+        let empty: Vec<SkillRowVm> = vec![row(&gh_skill("local", "", "user", "", false, &[]))];
         let empty_export = export_install_commands(&empty);
         assert_eq!(empty_export.included, 0);
         assert!(empty_export.command.is_empty());
@@ -285,7 +321,7 @@ mod tests {
     }
     #[test]
     fn export_skips_invalid_names_and_option_like_tokens() {
-        let mut option_like = skill_row_vm(&gh_skill(
+        let mut option_like = row(&gh_skill(
             "--all",
             "https://github.com/cli/cli",
             "user",
@@ -295,7 +331,7 @@ mod tests {
         ));
         option_like.repository = Some("cli/cli".to_string());
         option_like.github_backed = true;
-        let mut missing_name = skill_row_vm(&gh_skill(
+        let mut missing_name = row(&gh_skill(
             "",
             "https://github.com/cli/cli",
             "user",
@@ -322,5 +358,81 @@ mod tests {
     fn shell_quote_token_quotes_leading_dash() {
         assert_eq!(shell_quote_token("--all"), "'--all'");
         assert_eq!(shell_quote_token("-x"), "'-x'");
+    }
+    #[test]
+    fn is_agents_folder_path_matches_only_agents_skills() {
+        assert!(is_agents_folder_path("/home/a/.agents/skills/foo"));
+        assert!(is_agents_folder_path("/repo/.agents/skills/foo"));
+        assert!(!is_agents_folder_path(
+            "/home/a/.config/opencode/skills/foo"
+        ));
+        assert!(!is_agents_folder_path("/home/a/.claude/skills/foo"));
+    }
+
+    #[test]
+    fn skill_row_vm_marks_scope_cross_agent_and_recommendation() {
+        let user_open = skill_row_vm(
+            &gh_skill(
+                "ask-matt",
+                "https://github.com/owner/repo",
+                "user",
+                "",
+                false,
+                &["opencode"],
+            ),
+            unity_hub_model::SkillScopeVm::User,
+        );
+        assert_eq!(user_open.scope_kind, unity_hub_model::SkillScopeVm::User);
+        assert!(!user_open.cross_agent);
+        assert!(user_open
+            .migration_hint
+            .as_deref()
+            .is_some_and(|hint| hint.contains("~/.agents/skills")));
+
+        let mut project_cross_skill = gh_skill(
+            "foo",
+            "https://github.com/owner/repo",
+            "project",
+            "",
+            false,
+            &["universal"],
+        );
+        project_cross_skill.path = "/repo/.agents/skills/foo".to_string();
+        let project_cross =
+            skill_row_vm(&project_cross_skill, unity_hub_model::SkillScopeVm::Project);
+        assert!(project_cross.cross_agent);
+        assert!(project_cross.migration_hint.is_none());
+
+        let mut project_agent = gh_skill(
+            "foo",
+            "https://github.com/owner/repo",
+            "project",
+            "",
+            false,
+            &["opencode"],
+        );
+        project_agent.path = "/repo/.opencode/skills/foo".to_string();
+        let project_agent = skill_row_vm(&project_agent, unity_hub_model::SkillScopeVm::Project);
+        assert!(!project_agent.cross_agent);
+        assert!(project_agent
+            .migration_hint
+            .as_deref()
+            .is_some_and(|hint| hint.contains(".agents/skills")));
+    }
+
+    #[test]
+    fn skill_row_vm_marks_user_agents_path_cross_agent() {
+        let mut skill = gh_skill(
+            "ask-matt",
+            "https://github.com/owner/repo",
+            "user",
+            "",
+            false,
+            &["universal"],
+        );
+        skill.path = "/home/a/.agents/skills/ask-matt".to_string();
+        let row = skill_row_vm(&skill, unity_hub_model::SkillScopeVm::User);
+        assert!(row.cross_agent);
+        assert!(row.migration_hint.is_none());
     }
 }

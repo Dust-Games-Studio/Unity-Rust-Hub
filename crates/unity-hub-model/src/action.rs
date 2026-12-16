@@ -161,6 +161,10 @@ pub enum UiAction {
     PreviewSkillUpdate,
     /// Runs `gh skill update --all`.
     UpdateSkills,
+    /// Selects a registered project or folder path to inspect project skills.
+    SkillProjectSelected(String),
+    /// Opens the folder picker to choose a project or Git repository.
+    ChooseSkillProjectFolder,
     ChangelogTargetChanged(String),
     LoadChangelog,
     ToggleRawChangelog,

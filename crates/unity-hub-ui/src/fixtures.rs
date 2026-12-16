@@ -14,13 +14,13 @@ use unity_hub_model::{
     NotificationActionState, NotificationVm, Page, PageVm, ProcessMetricsVm, ProcessRowVm,
     ProcessTreeNodeVm, ProcessesVm, ProjectRowVm, ProjectsVm, ProxyVm, PruneCandidateVm,
     PruneEditorsVm, PruneReportVm, ReleaseRowVm, RemoveProjectVm, RollbackCliVm, SectionKind,
-    SettingsVm, ShellVm, SkillExportVm, SkillInstallFormVm, SkillRowVm, SkillScopeVm, SkillsVm,
-    TemplateAuthoringMode, TemplateAuthoringVm, TemplateDetailVm, TemplateFormVm,
-    TemplateKindFilter, TemplateRowVm, TemplatesVm, TextScaleOptionVm, ToastVm, Tone,
-    ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm, ToolCardVm, ToolCommandKindVm,
-    ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm, ToolReleaseNotesVm, ToolUpdateInfoVm,
-    ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError, UpgradeCloudChoice, UpgradeProjectVm,
-    VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
+    SettingsVm, ShellVm, SkillExportVm, SkillInstallFormVm, SkillProjectOptionVm, SkillProjectVm,
+    SkillRowVm, SkillScopeVm, SkillsVm, TemplateAuthoringMode, TemplateAuthoringVm,
+    TemplateDetailVm, TemplateFormVm, TemplateKindFilter, TemplateRowVm, TemplatesVm,
+    TextScaleOptionVm, ToastVm, Tone, ToolAuthInfoVm, ToolAuthRowVm, ToolAuthVm, ToolBreakingVm,
+    ToolCardVm, ToolCommandKindVm, ToolId, ToolIdentityVm, ToolNoteSectionVm, ToolNotesVm,
+    ToolReleaseNotesVm, ToolUpdateInfoVm, ToolUpdateModalVm, ToolUpdateVm, ToolchainVm, UiError,
+    UpgradeCloudChoice, UpgradeProjectVm, VerifyCheckVm, VerifyEditorVm, VerifyResultVm, ViewModel,
 };
 
 pub struct Fixture {
@@ -241,6 +241,14 @@ pub fn all() -> Vec<Fixture> {
         Fixture {
             name: "Skills · project scope unavailable",
             view_model: skills_project_unavailable(),
+        },
+        Fixture {
+            name: "Skills · no project selected",
+            view_model: skills_no_project(),
+        },
+        Fixture {
+            name: "Skills · project not a git repo",
+            view_model: skills_project_not_git(),
         },
         Fixture {
             name: "Skills · job running",
@@ -1912,9 +1920,26 @@ fn skill_row_fixture(
     agents: &[&str],
     warning: Option<&str>,
 ) -> SkillRowVm {
+    let scope_kind = if scope == "project" {
+        SkillScopeVm::Project
+    } else {
+        SkillScopeVm::User
+    };
+    let cross_agent = path.contains("/.agents/skills/");
+    let migration_hint = (!cross_agent).then(|| match scope_kind {
+        SkillScopeVm::User => {
+            "Agent-specific location. Recommended: migrate to `~/.agents/skills` so every compatible agent can use it."
+                .to_string()
+        }
+        SkillScopeVm::Project => {
+            "Agent-specific location. Recommended: migrate to `.agents/skills` in this project so every compatible agent can use it."
+                .to_string()
+        }
+    });
     SkillRowVm {
         name: name.to_string(),
         scope: scope.to_string(),
+        scope_kind,
         version: version.to_string(),
         pinned,
         path: path.to_string(),
@@ -1922,6 +1947,8 @@ fn skill_row_fixture(
         repository: repository.map(str::to_string),
         github_backed: repository.is_some(),
         agent_hosts: agents.iter().map(|agent| (*agent).to_string()).collect(),
+        cross_agent,
+        migration_hint,
         warning: warning.map(str::to_string),
     }
 }
@@ -1947,7 +1974,7 @@ fn skills_install_form() -> SkillInstallFormVm {
     }
 }
 
-fn skills_catalog() -> Vec<SkillRowVm> {
+fn skills_user_catalog() -> Vec<SkillRowVm> {
     vec![
         skill_row_fixture(
             "gh",
@@ -1987,7 +2014,34 @@ fn skills_catalog() -> Vec<SkillRowVm> {
     ]
 }
 
-fn skills_export() -> SkillExportVm {
+fn skills_project_catalog() -> Vec<SkillRowVm> {
+    vec![
+        skill_row_fixture(
+            "project-review",
+            "project",
+            "v1.2.0",
+            false,
+            "/home/ada/Games/Orbital/.agents/skills/project-review",
+            "https://github.com/cli/cli",
+            Some("cli/cli"),
+            &["universal"],
+            None,
+        ),
+        skill_row_fixture(
+            "orbital-style",
+            "project",
+            "v0.4.0",
+            false,
+            "/home/ada/Games/Orbital/.opencode/skills/orbital-style",
+            "https://github.com/owner/unity-skills",
+            Some("owner/unity-skills"),
+            &["opencode"],
+            None,
+        ),
+    ]
+}
+
+fn skills_user_export() -> SkillExportVm {
     SkillExportVm {
         command: "gh skill install vercel-labs/skills find-skills@v1.10.1 --scope user --agent codex\ngh skill install cli/cli gh@v2.106.1 --scope user --agent codex".to_string(),
         included: 2,
@@ -1996,14 +2050,59 @@ fn skills_export() -> SkillExportVm {
     }
 }
 
-fn skills_vm(skills: LoadState<Vec<SkillRowVm>>, export: SkillExportVm) -> SkillsVm {
+fn skills_project_export() -> SkillExportVm {
+    SkillExportVm {
+        command: "gh skill install cli/cli project-review@v1.2.0 --scope project --agent universal\ngh skill install owner/unity-skills orbital-style@v0.4.0 --scope project --agent opencode".to_string(),
+        included: 2,
+        skipped: Vec::new(),
+        warnings: Vec::new(),
+    }
+}
+
+fn skills_project_options() -> Vec<SkillProjectOptionVm> {
+    vec![
+        SkillProjectOptionVm {
+            path: "/home/ada/Games/Orbital".to_string(),
+            label: "Orbital — /home/ada/Games/Orbital".to_string(),
+            git_root: Some("/home/ada/Games/Orbital".to_string()),
+            registered: true,
+        },
+        SkillProjectOptionVm {
+            path: "/home/ada/Games/Portfolio".to_string(),
+            label: "Portfolio — /home/ada/Games/Portfolio".to_string(),
+            git_root: Some("/home/ada/Games/Portfolio".to_string()),
+            registered: true,
+        },
+    ]
+}
+
+fn skills_project() -> SkillProjectVm {
+    SkillProjectVm {
+        options: skills_project_options(),
+        selected_path: Some("/home/ada/Games/Orbital".to_string()),
+        selected_label: Some("Orbital — /home/ada/Games/Orbital".to_string()),
+        git_root: Some("/home/ada/Games/Orbital".to_string()),
+        note: None,
+    }
+}
+
+fn skills_vm(
+    user_skills: LoadState<Vec<SkillRowVm>>,
+    project_skills: LoadState<Vec<SkillRowVm>>,
+    user_export: SkillExportVm,
+    project_export: SkillExportVm,
+) -> SkillsVm {
     SkillsVm {
-        skills,
+        user_skills,
+        project_skills,
+        project: skills_project(),
         install: skills_install_form(),
         update_command: "gh skill update --all".to_string(),
         update_dry_run_command: "gh skill update --all --dry-run".to_string(),
+        update_cwd_note: Some("Runs in selected project root /home/ada/Games/Orbital".to_string()),
         job_running: false,
-        export,
+        user_export,
+        project_export,
     }
 }
 
@@ -2011,8 +2110,10 @@ fn skills() -> ViewModel {
     base(
         Page::Skills,
         PageVm::Skills(skills_vm(
-            LoadState::Ready(skills_catalog()),
-            skills_export(),
+            LoadState::Ready(skills_user_catalog()),
+            LoadState::Ready(skills_project_catalog()),
+            skills_user_export(),
+            skills_project_export(),
         )),
     )
 }
@@ -2020,8 +2121,10 @@ fn skills() -> ViewModel {
 fn skills_empty() -> ViewModel {
     let mut vm = skills();
     if let PageVm::Skills(skills) = &mut vm.page {
-        skills.skills = LoadState::Ready(Vec::new());
-        skills.export = SkillExportVm::default();
+        skills.user_skills = LoadState::Ready(Vec::new());
+        skills.project_skills = LoadState::Ready(Vec::new());
+        skills.user_export = SkillExportVm::default();
+        skills.project_export = SkillExportVm::default();
     }
     vm
 }
@@ -2029,7 +2132,7 @@ fn skills_empty() -> ViewModel {
 fn skills_installed() -> ViewModel {
     let mut vm = skills();
     if let PageVm::Skills(skills) = &mut vm.page {
-        skills.skills = LoadState::Ready(vec![
+        skills.user_skills = LoadState::Ready(vec![
             skill_row_fixture(
                 "gh",
                 "user",
@@ -2053,7 +2156,7 @@ fn skills_installed() -> ViewModel {
                 None,
             ),
         ]);
-        skills.export = SkillExportVm {
+        skills.user_export = SkillExportVm {
             command: "gh skill install vercel-labs/skills find-skills@v1.10.1 --scope user --agent codex\ngh skill install cli/cli gh@v2.106.1 --scope user --agent codex".to_string(),
             included: 2,
             skipped: Vec::new(),
@@ -2070,11 +2173,61 @@ fn skills_project_unavailable() -> ViewModel {
         skills.install.project_scope_available = false;
         skills.install.project_scope_path = None;
         skills.install.project_scope_note = Some(
-            "Project scope needs a Git repository context. Launch the Hub from a Git repository or use User scope."
-                .to_string(),
+            "Select a project in a Git repository to install project-scope skills.".to_string(),
         );
         skills.install.command =
             "gh skill install cli/cli gh --scope user --agent opencode".to_string();
+        skills.project.selected_path = Some("/home/ada/Downloads/Scratch".to_string());
+        skills.project.selected_label =
+            Some("Selected folder — /home/ada/Downloads/Scratch".to_string());
+        skills.project.git_root = None;
+        skills.project.note = Some(
+            "The selected folder is not inside a Git repository; project-scope skills require a Git repository."
+                .to_string(),
+        );
+        skills.project_skills = LoadState::Ready(Vec::new());
+        skills.project_export = SkillExportVm::default();
+        skills.update_cwd_note = Some("Runs in /home/ada (user skills only)".to_string());
+    }
+    vm
+}
+
+fn skills_no_project() -> ViewModel {
+    let mut vm = skills();
+    if let PageVm::Skills(skills) = &mut vm.page {
+        skills.project.selected_path = None;
+        skills.project.selected_label = None;
+        skills.project.git_root = None;
+        skills.project.note =
+            Some("Choose a project or folder to inspect project-scope skills.".to_string());
+        skills.project_skills = LoadState::Idle;
+        skills.project_export = SkillExportVm::default();
+    }
+    vm
+}
+
+fn skills_project_not_git() -> ViewModel {
+    let mut vm = skills();
+    if let PageVm::Skills(skills) = &mut vm.page {
+        skills.project.options.insert(
+            0,
+            SkillProjectOptionVm {
+                path: "/home/ada/Downloads/Scratch".to_string(),
+                label: "Selected folder — /home/ada/Downloads/Scratch".to_string(),
+                git_root: None,
+                registered: false,
+            },
+        );
+        skills.project.selected_path = Some("/home/ada/Downloads/Scratch".to_string());
+        skills.project.selected_label =
+            Some("Selected folder — /home/ada/Downloads/Scratch".to_string());
+        skills.project.git_root = None;
+        skills.project.note = Some(
+            "The selected folder is not inside a Git repository; project-scope skills require a Git repository."
+                .to_string(),
+        );
+        skills.project_skills = LoadState::Ready(Vec::new());
+        skills.project_export = SkillExportVm::default();
     }
     vm
 }
@@ -2091,8 +2244,10 @@ fn skills_job_running() -> ViewModel {
 fn skills_loading() -> ViewModel {
     let mut vm = skills();
     if let PageVm::Skills(skills) = &mut vm.page {
-        skills.skills = LoadState::Loading { previous: None };
-        skills.export = SkillExportVm::default();
+        skills.user_skills = LoadState::Loading { previous: None };
+        skills.project_skills = LoadState::Loading { previous: None };
+        skills.user_export = SkillExportVm::default();
+        skills.project_export = SkillExportVm::default();
     }
     vm
 }
@@ -2100,7 +2255,7 @@ fn skills_loading() -> ViewModel {
 fn skills_error() -> ViewModel {
     let mut vm = skills();
     if let PageVm::Skills(skills) = &mut vm.page {
-        skills.skills = LoadState::Failed {
+        skills.user_skills = LoadState::Failed {
             error: UiError {
                 code: "UNEXPECTED_OUTPUT".to_string(),
                 message: "The GitHub CLI skill list returned JSON the app could not read."
@@ -2109,12 +2264,12 @@ fn skills_error() -> ViewModel {
                 action: Some(ErrorActionVm {
                     label: "Retry".to_string(),
                     command: None,
-                    kind: ErrorActionKind::Retry("read:skill-list".to_string()),
+                    kind: ErrorActionKind::Retry("read:skill-user-list".to_string()),
                 }),
             },
             previous: None,
         };
-        skills.export = SkillExportVm::default();
+        skills.user_export = SkillExportVm::default();
     }
     vm
 }

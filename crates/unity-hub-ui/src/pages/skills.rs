@@ -1,19 +1,30 @@
 use iced::widget::Widget as _;
-use iced::widget::{column, row};
+use iced::widget::{column, pick_list, row};
 use iced::{Center, Element, Fill};
 
-use unity_hub_model::{LoadState, SkillRowVm, SkillScopeVm, SkillsVm, Tone, UiAction};
+use unity_hub_model::{
+    LoadState, SkillExportVm, SkillProjectOptionVm, SkillRowVm, SkillScopeVm, SkillsVm, Tone,
+    UiAction,
+};
 
 use crate::components::{
     action_tooltip, badge, button, card, card_with, checkbox, command_block, divided, empty,
     error_text, hint, icon_button, list_row, loading, mono, notice, page_header, segmented_maybe,
-    text_input, ButtonKind,
+    text_input, ButtonKind, PICK_LIST_PADDING,
 };
 use crate::fonts;
 use crate::icons;
 use crate::theme;
 use crate::tokens::{font, spacing};
-use crate::ui::text;
+use crate::ui::{self, text};
+
+fn project_selected(vm: &SkillsVm) -> Option<&SkillProjectOptionVm> {
+    let path = vm.project.selected_path.as_ref()?;
+    vm.project
+        .options
+        .iter()
+        .find(|option| &option.path == path)
+}
 
 pub fn view(vm: &SkillsVm) -> Element<'_, UiAction> {
     let reload = action_tooltip(
@@ -29,7 +40,8 @@ pub fn view(vm: &SkillsVm) -> Element<'_, UiAction> {
             Some(reload),
         ),
         hint("Read first. `gh skill list` scans user and project scopes; installing or updating writes only when you click."),
-        installed_card(vm),
+        user_skills_card(vm),
+        project_skills_card(vm),
         install_card(vm),
         update_card(vm),
         export_card(vm),
@@ -38,23 +50,94 @@ pub fn view(vm: &SkillsVm) -> Element<'_, UiAction> {
     .boxed()
 }
 
-fn installed_card(vm: &SkillsVm) -> Element<'_, UiAction> {
-    let trailing = match vm.skills.data() {
+fn user_skills_card(vm: &SkillsVm) -> Element<'_, UiAction> {
+    let trailing = match vm.user_skills.data() {
         Some(rows) => badge(format!("{} installed", rows.len()), Tone::Neutral),
-        None => badge("gh skill list", Tone::Neutral),
+        None => badge("gh skill list --scope user", Tone::Neutral),
     };
 
     card_with(
-        "Installed skills",
+        "User skills",
         trailing,
         section_body(
-            &vm.skills,
-            "Reading `gh skill list`…",
-            "No installed skills",
+            &vm.user_skills,
+            "Reading user skills…",
+            "No user-installed skills",
             "Install a skill from a GitHub repository below, or let another agent install one into a supported host.",
             |rows| installed_rows(rows),
         ),
     )
+}
+
+fn project_skills_card(vm: &SkillsVm) -> Element<'_, UiAction> {
+    let project = &vm.project;
+    let selected = project_selected(vm);
+
+    let picker: Element<'_, UiAction> = if project.options.is_empty() {
+        text("No registered projects or selected folder")
+            .size(font::BODY)
+            .style(theme::faint_text)
+            .boxed()
+    } else {
+        pick_list(
+            selected,
+            project.options.as_slice(),
+            |option: &SkillProjectOptionVm| option.label.clone(),
+        )
+        .on_select(|option| UiAction::SkillProjectSelected(option.path))
+        .text_size(ui::font_size(font::BODY))
+        .font(fonts::regular())
+        .padding(PICK_LIST_PADDING)
+        .handle(icons::pick_list_handle(font::ICON_SMALL))
+        .style(theme::pick_list)
+        .menu_style(theme::menu)
+        .width(Fill)
+        .placeholder("Choose a project or folder")
+        .boxed()
+    };
+
+    let mut controls = column![
+        text("Project").size(font::BODY).style(theme::primary_text),
+        row![
+            picker,
+            button("Choose folder…", ButtonKind::Secondary)
+                .on_press(UiAction::ChooseSkillProjectFolder),
+        ]
+        .spacing(8)
+        .align_y(Center),
+    ]
+    .spacing(6)
+    .width(Fill);
+    if let Some(label) = &project.selected_label {
+        controls = controls.push(hint(format!("Selected: {label}")));
+    }
+    if let Some(root) = &project.git_root {
+        controls = controls.push(hint(format!("Git root: {root}")));
+    }
+    if let Some(note) = &project.note {
+        controls = controls.push(hint(note.as_str()));
+    }
+
+    let trailing = match vm.project_skills.data() {
+        Some(rows) => badge(format!("{} installed", rows.len()), Tone::Neutral),
+        None => badge("gh skill list --scope project", Tone::Neutral),
+    };
+
+    let body = column![
+        controls.boxed(),
+        section_body(
+            &vm.project_skills,
+            "Reading project skills…",
+            "No project-scope skills",
+            "Project-scope skills appear from the selected project's Git root. Install one below with Project scope or let another agent install one into this repository.",
+            |rows| installed_rows(rows),
+        ),
+    ]
+    .spacing(spacing::SMALL + 2.0)
+    .width(Fill)
+    .boxed();
+
+    card_with("Project skills", trailing, body)
 }
 
 fn installed_rows(rows: &[SkillRowVm]) -> Element<'_, UiAction> {
@@ -81,8 +164,10 @@ fn skill_row(r: &SkillRowVm) -> Element<'_, UiAction> {
         .font(fonts::semibold())]
     .spacing(8)
     .align_y(Center);
-    if !r.scope.trim().is_empty() {
-        title = title.push(badge(r.scope.clone(), Tone::Neutral));
+    if r.cross_agent {
+        title = title.push(badge("cross-agent", Tone::Info));
+    } else {
+        title = title.push(badge("agent-specific", Tone::Warning));
     }
     if r.pinned {
         title = title.push(badge("pinned", Tone::Info));
@@ -105,6 +190,14 @@ fn skill_row(r: &SkillRowVm) -> Element<'_, UiAction> {
     }
     if !r.agent_hosts.is_empty() {
         details = details.push(hint(format!("Agents: {}", r.agent_hosts.join(", "))));
+    }
+    if let Some(recommendation) = &r.migration_hint {
+        details = details.push(
+            text(recommendation.as_str())
+                .size(font::SMALL)
+                .style(theme::warning_text)
+                .boxed(),
+        );
     }
     if let Some(warning) = &r.warning {
         details = details.push(
@@ -162,7 +255,7 @@ fn install_card(vm: &SkillsVm) -> Element<'_, UiAction> {
     .spacing(6);
 
     if let Some(path) = &install.project_scope_path {
-        scope = scope.push(hint(format!("Project repo: {path}")));
+        scope = scope.push(hint(format!("Selected project root: {path}")));
     }
     if let Some(note) = &install.project_scope_note {
         scope = scope.push(hint(note.as_str()));
@@ -266,46 +359,74 @@ fn update_card(vm: &SkillsVm) -> Element<'_, UiAction> {
         .boxed()
     };
 
-    card(
-        "Update installed skills",
-        column![
-            hint("`gh skill update --all` refreshes every GitHub-backed copy it can update and skips skills without a GitHub source."),
-            hint("Preview (`--dry-run`):"),
-            command_block(vm.update_dry_run_command.as_str()),
-            hint("Update:"),
-            command_block(vm.update_command.as_str()),
-            actions,
-        ]
-        .spacing(spacing::SMALL + 2.0)
-        .boxed(),
-    )
-}
-
-fn export_card(vm: &SkillsVm) -> Element<'_, UiAction> {
-    let trailing = badge(
-        format!("{} GitHub-backed", vm.export.included),
-        Tone::Neutral,
-    );
-
     let mut body = column![
-        hint("Copy this block into another terminal to install every GitHub-backed skill with `gh skill install`."),
+        hint("`gh skill update --all` refreshes every GitHub-backed copy it can update and skips skills without a GitHub source."),
     ]
     .spacing(spacing::SMALL + 2.0)
     .width(Fill);
+    if let Some(note) = &vm.update_cwd_note {
+        body = body.push(hint(note.as_str()));
+    }
+    body = body
+        .push(hint("Preview (`--dry-run`):"))
+        .push(command_block(vm.update_dry_run_command.as_str()))
+        .push(hint("Update:"))
+        .push(command_block(vm.update_command.as_str()))
+        .push(actions);
 
-    if !vm.export.skipped.is_empty() {
+    card("Update installed skills", body.boxed())
+}
+
+fn export_card(vm: &SkillsVm) -> Element<'_, UiAction> {
+    let included = vm.user_export.included + vm.project_export.included;
+    let trailing = badge(format!("{included} GitHub-backed"), Tone::Neutral);
+
+    let body = column![
+        hint("Copy a block into another terminal to install every GitHub-backed skill in that scope with `gh skill install`."),
+        export_section(
+            "User skills",
+            &vm.user_export,
+            "No user-installed skills come from a GitHub repository, so there is nothing to export.",
+        ),
+        export_section(
+            "Project skills",
+            &vm.project_export,
+            if vm.project.git_root.is_some() {
+                "No project-scope skills come from a GitHub repository, so there is nothing to export."
+            } else {
+                "Select a project inside a Git repository to export its project-scope skills."
+            },
+        ),
+    ]
+    .spacing(spacing::SMALL + 2.0)
+    .width(Fill)
+    .boxed();
+
+    card_with("Export install commands", trailing, body)
+}
+
+fn export_section<'a>(
+    label: &'a str,
+    export: &'a SkillExportVm,
+    empty_hint: &'a str,
+) -> Element<'a, UiAction> {
+    let mut body = column![text(label).size(font::BODY).style(theme::primary_text),]
+        .spacing(spacing::SMALL)
+        .width(Fill);
+
+    if !export.skipped.is_empty() {
         body = body.push(notice(
             Tone::Warning,
             icons::TRIANGLE_ALERT,
             text(format!(
                 "Skipped (cannot export): {}",
-                vm.export.skipped.join(", ")
+                export.skipped.join(", ")
             ))
             .size(font::BODY)
             .width(Fill),
         ));
     }
-    for warning in &vm.export.warnings {
+    for warning in &export.warnings {
         body = body.push(
             text(warning.as_str())
                 .size(font::SMALL)
@@ -313,15 +434,12 @@ fn export_card(vm: &SkillsVm) -> Element<'_, UiAction> {
                 .boxed(),
         );
     }
-    if vm.export.command.trim().is_empty() {
-        body = body.push(hint(
-            "No installed skills come from a GitHub repository, so there is nothing to export.",
-        ));
+    if export.command.trim().is_empty() {
+        body = body.push(hint(empty_hint));
     } else {
-        body = body.push(command_block(vm.export.command.as_str()));
+        body = body.push(command_block(export.command.as_str()));
     }
-
-    card_with("Export install commands", trailing, body.boxed())
+    body.boxed()
 }
 
 fn section_body<'a, T>(
@@ -376,5 +494,29 @@ mod tests {
         let available = scope_options(SkillScopeVm::Project, true);
         assert!(available[0].1);
         assert!(available[0].2.is_some());
+    }
+
+    #[test]
+    fn project_selection_matches_option_by_stable_path() {
+        let mut vm = skills_vm_for_test();
+        let selected = project_selected(&vm).expect("selected option");
+        assert_eq!(selected.path, "/home/ada/Games/Orbital");
+        assert_eq!(selected.label, "Orbital — /home/ada/Games/Orbital");
+
+        vm.project.selected_path = Some("/elsewhere/NotListed".to_string());
+        assert!(project_selected(&vm).is_none());
+    }
+
+    fn skills_vm_for_test() -> SkillsVm {
+        use crate::fixtures;
+        let vm = fixtures::all()
+            .into_iter()
+            .find(|fixture| fixture.name == "Skills")
+            .expect("skills fixture")
+            .view_model;
+        let unity_hub_model::PageVm::Skills(skills) = vm.page else {
+            panic!("expected the Skills page");
+        };
+        skills
     }
 }
