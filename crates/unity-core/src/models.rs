@@ -236,6 +236,10 @@ pub struct Project {
     pub repository_name: Option<String>,
     #[serde(default)]
     pub cloud_project_id: Option<String>,
+    /// 1.4.0: the CLI marks a registered project whose folder is gone; the
+    /// row stays in the registry until removed.
+    #[serde(default)]
+    pub missing: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1141,6 +1145,24 @@ mod tests {
         assert_eq!(report.cli_version.as_deref(), Some("1.0.0-beta.17"));
         assert_eq!(report.platform, "");
         assert!(report.checks.is_empty());
+    }
+
+    #[test]
+    fn project_missing_flag_parses_and_defaults_to_false() {
+        let present: Project = serde_json::from_value(serde_json::json!({
+            "title": "Game",
+            "path": "/games/game"
+        }))
+        .expect("project parses");
+        assert!(!present.missing);
+
+        let gone: Project = serde_json::from_value(serde_json::json!({
+            "title": "Gone",
+            "path": "/games/gone",
+            "missing": true
+        }))
+        .expect("project with missing flag parses");
+        assert!(gone.missing);
     }
 
     #[test]

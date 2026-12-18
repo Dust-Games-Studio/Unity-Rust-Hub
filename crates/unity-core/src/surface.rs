@@ -203,6 +203,9 @@ pub mod error_code {
     pub const EDITOR_UNREACHABLE: &str = "EDITOR_UNREACHABLE";
     pub const TIMEOUT: &str = "TIMEOUT";
     pub const EDITOR_TIMEOUT: &str = "EDITOR_TIMEOUT";
+    /// 1.4.0: a command sent while the Editor's main thread is busy. Exit 17.
+    /// The command may already have run, so check before running it again.
+    pub const EDITOR_BUSY: &str = "EDITOR_BUSY";
     pub const UNAVAILABLE: &str = "UNAVAILABLE";
     pub const STATUS_SAFE_MODE: &str = "STATUS_SAFE_MODE";
     pub const AWAITING_INPUT: &str = "AWAITING_INPUT";
@@ -250,6 +253,20 @@ pub mod cli_code {
     /// 1.2.0: `unity preflight` answered, but a section could not be read.
     /// Exit 19 (`PARTIAL_RESULT`).
     pub const PREFLIGHT_PARTIAL: &str = "PREFLIGHT_PARTIAL";
+    /// 1.4.0: `unity license activate` exited 6 when no license landed on
+    /// the machine. The Licenses card does not call activate yet.
+    pub const NO_LICENSES_AVAILABLE: &str = "NO_LICENSES_AVAILABLE";
+    /// 1.4.0: `unity open --until-ready` stalled before the Editor started.
+    /// Exit 10.
+    pub const OPEN_LAUNCH_TIMEOUT: &str = "OPEN_LAUNCH_TIMEOUT";
+    /// 1.4.0: `unity uninstall` and prune refused an Editor folder that does
+    /// not name or hold that Editor. Uninstall is not wired yet.
+    pub const UNINSTALL_UNSUPPORTED_LOCATION: &str = "UNINSTALL_UNSUPPORTED_LOCATION";
+    /// 1.4.0: an older Windows install-modules failure, fixed so the command
+    /// now succeeds when one version has more than one build.
+    pub const INSTALL_MODULE_UNVERIFIED: &str = "INSTALL_MODULE_UNVERIFIED";
+    /// 1.4.0: a `projects create --dry-run --vcs uvcs` plan needs a Cloud link.
+    pub const UVCS_DRY_RUN_REQUIRES_CLOUD_LINK: &str = "UVCS_DRY_RUN_REQUIRES_CLOUD_LINK";
     pub const TEMPLATE_OTHER_VERSION_ON_DISK: &str = "TEMPLATE_OTHER_VERSION_ON_DISK";
     /// Auth-broker failures the Overview treats as "reads may prompt again".
     pub const AUTH_BROKER_UNAVAILABLE: &str = "AUTH_BROKER_UNAVAILABLE";
@@ -468,6 +485,7 @@ pub const ERROR_CODES: &[&str] = &[
     error_code::EDITOR_UNREACHABLE,
     error_code::TIMEOUT,
     error_code::EDITOR_TIMEOUT,
+    error_code::EDITOR_BUSY,
     error_code::UNAVAILABLE,
     error_code::STATUS_SAFE_MODE,
     error_code::AWAITING_INPUT,
@@ -503,6 +521,11 @@ pub const CLI_CODES: &[&str] = &[
     cli_code::UNSUPPORTED_STATE,
     cli_code::DEPRECATED_USAGE,
     cli_code::PREFLIGHT_PARTIAL,
+    cli_code::NO_LICENSES_AVAILABLE,
+    cli_code::OPEN_LAUNCH_TIMEOUT,
+    cli_code::UNINSTALL_UNSUPPORTED_LOCATION,
+    cli_code::INSTALL_MODULE_UNVERIFIED,
+    cli_code::UVCS_DRY_RUN_REQUIRES_CLOUD_LINK,
     cli_code::TEMPLATE_OTHER_VERSION_ON_DISK,
     cli_code::AUTH_BROKER_UNAVAILABLE,
     cli_code::AUTH_BROKER_REFUSED,

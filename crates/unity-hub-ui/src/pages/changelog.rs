@@ -416,7 +416,12 @@ fn docs_line<'a>(docs: &'a EntryDocsVm) -> Option<Element<'a, UiAction>> {
             .boxed(),
         ),
         EntryDocsVm::Loading { topic } => Some(loading(format!("Finding docs for `{topic}`…"))),
-        EntryDocsVm::Ready { topic, url, search } => {
+        EntryDocsVm::Ready {
+            topic,
+            url,
+            markdown_url,
+            search,
+        } => {
             let mut line = row![action_tooltip(
                 icon_button(icons::EXTERNAL_LINK, "Open docs", ButtonKind::Ghost).padding(COMPACT),
                 "Open docs",
@@ -424,6 +429,14 @@ fn docs_line<'a>(docs: &'a EntryDocsVm) -> Option<Element<'a, UiAction>> {
             ),]
             .spacing(8)
             .align_y(Center);
+            if let Some(markdown_url) = markdown_url {
+                line = line.push(action_tooltip(
+                    icon_button(icons::FILE_TEXT, "Open Markdown", ButtonKind::Ghost)
+                        .padding(COMPACT),
+                    "Open the Markdown version",
+                    Some(UiAction::OpenExternalUrl(markdown_url.clone())),
+                ));
+            }
             line = line.push(if *search {
                 badge("Search result", Tone::Warning)
             } else {

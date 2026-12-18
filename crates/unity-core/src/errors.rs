@@ -320,12 +320,13 @@ fn code_remediation(code: &str, proxy: Option<&str>) -> Option<ErrorRemediation>
                     .to_string(),
             ),
         ),
-        crate::surface::error_code::UNAVAILABLE
+        crate::surface::error_code::EDITOR_BUSY
+            | crate::surface::error_code::UNAVAILABLE
             | crate::surface::error_code::STATUS_SAFE_MODE => ErrorRemediation::new(
             RemediationKind::ShowBusy,
             "Show status",
             Some(
-                "The target is busy or in Safe Mode. Check the running Editors card; fix compile errors to leave Safe Mode, then retry."
+                "The Editor is busy or in Safe Mode. Check the running Editors card and check whether the operation already ran before retrying; fix compile errors to leave Safe Mode."
                     .to_string(),
             ),
         ),
@@ -559,6 +560,7 @@ mod tests {
             ("EDITOR_UNREACHABLE", RemediationKind::OpenEditor),
             ("TIMEOUT", RemediationKind::Retry),
             ("EDITOR_TIMEOUT", RemediationKind::Retry),
+            ("EDITOR_BUSY", RemediationKind::ShowBusy),
             ("UNAVAILABLE", RemediationKind::ShowBusy),
             ("STATUS_SAFE_MODE", RemediationKind::ShowBusy),
             ("AWAITING_INPUT", RemediationKind::AnswerDialog),

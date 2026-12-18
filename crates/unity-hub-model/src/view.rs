@@ -707,6 +707,9 @@ pub struct ProjectRowVm {
     pub short_path: String,
     pub modified: String,
     pub is_favorite: bool,
+    /// 1.4.0: the CLI marks a registered project whose folder is gone; Open and
+    /// upgrade stay hidden while the row can still be removed from the registry.
+    pub missing: bool,
     pub badges: Vec<BadgeVm>,
 }
 
@@ -1052,10 +1055,12 @@ pub enum EntryDocsVm {
         topic: String,
     },
     /// A resolved URL. `search` means the CLI fell back to a search page for an
-    /// ambiguous name.
+    /// ambiguous name. `markdown_url` is the CLI's 1.4.0 Markdown version,
+    /// when docs.unity.com publishes one.
     Ready {
         topic: String,
         url: String,
+        markdown_url: Option<String>,
         search: bool,
     },
     /// The CLI answered successfully but resolved no page.

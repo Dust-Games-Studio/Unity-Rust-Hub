@@ -3,13 +3,15 @@
 Investigation of the Unity CLI `1.0.0` command surface against the app's current
 coverage, with a proposed catalogue of extensions, tools, and follow-ups.
 
-> Re-verified against CLI `1.3.0` on 2026-12-04. 1.3.0 keeps the `commands`
-> schema at `1`; the ignored live suite still checks all registered paths. Its
-> breaking changes are in the Skills surface (owned by the `gh` migration),
-> cloud-build target preflight, editor dialog/lifecycle JSON, and the doctor
-> JSON identity drop. The 1.3.0 upgrade notes and deferred items are in
-> [`../unity-cli-1.3.0-upgrade.md`](../unity-cli-1.3.0-upgrade.md); the 1.2.0
-> notes remain in [`../unity-cli-1.2.0-upgrade.md`](../unity-cli-1.2.0-upgrade.md).
+> Re-verified against CLI `1.4.0` on 2026-12-18. 1.4.0 keeps the `commands`
+> schema at `1` (54 top-level commands; `wait` is new) and the ignored live
+> suite still checks all registered paths. Its breaking changes are `pipeline
+> install`/`upgrade` skill placement, `close`/`projects close` unsaved-work
+> handling, and `unity skill sync`/`refresh` retirement removal; 1.4.0 also
+> adds `EDITOR_BUSY`, the `projects` `missing` marker, `docs --url`
+> `markdownUrl`, and template metadata limits. The 1.4.0 upgrade notes and
+> deferred items are in [`../unity-cli-1.4.0-upgrade.md`](../unity-cli-1.4.0-upgrade.md);
+> the 1.3.0 notes remain in [`../unity-cli-1.3.0-upgrade.md`](../unity-cli-1.3.0-upgrade.md).
 
 The app today exposes five pages — Overview, Editors, Projects, Changelog, Settings —
 and deliberately treats the CLI as the source of truth for every mutation. Most of the

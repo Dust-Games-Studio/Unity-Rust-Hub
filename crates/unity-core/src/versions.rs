@@ -477,6 +477,30 @@ pub fn validate_template_version(input: &str) -> Result<(), UnityError> {
     )))
 }
 
+/// A template display name, capped at the CLI's 100-character limit (1.4.0).
+///
+/// An empty value is left to the caller, which reports it as required.
+pub fn validate_template_display_name(input: &str) -> Result<(), UnityError> {
+    let value = input.trim();
+    if value.chars().count() <= 100 {
+        return Ok(());
+    }
+    Err(UnityError::invalid_input(
+        "The template display name cannot be more than 100 characters.",
+    ))
+}
+
+/// A template description, capped at the CLI's 1000-character limit (1.4.0).
+pub fn validate_template_description(input: &str) -> Result<(), UnityError> {
+    let value = input.trim();
+    if value.chars().count() <= 1000 {
+        return Ok(());
+    }
+    Err(UnityError::invalid_input(
+        "The template description cannot be more than 1000 characters.",
+    ))
+}
+
 /// A non-empty output directory path. It does not need to exist yet.
 pub fn validate_output_dir(input: &str) -> Result<std::path::PathBuf, UnityError> {
     let value = input.trim();
@@ -711,6 +735,16 @@ mod tests {
                 "{value} should be rejected"
             );
         }
+    }
+
+    #[test]
+    fn template_metadata_limits_match_the_cli() {
+        assert!(validate_template_display_name("").is_ok());
+        assert!(validate_template_display_name(&"a".repeat(100)).is_ok());
+        assert!(validate_template_display_name(&"a".repeat(101)).is_err());
+        assert!(validate_template_description("").is_ok());
+        assert!(validate_template_description(&"a".repeat(1000)).is_ok());
+        assert!(validate_template_description(&"a".repeat(1001)).is_err());
     }
 
     #[test]

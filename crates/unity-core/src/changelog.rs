@@ -352,6 +352,22 @@ fn fix_now_exit_wording() -> &'static Regex {
     })
 }
 
+/// "now fails with `EDITOR_BUSY` (exit `17`) ... instead of `COMMAND_FAILED`":
+/// a 1.4.0 Fix entry that changes the error code and exit semantics.
+fn fix_now_failure_wording() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?isx)\bnow\s+(?:fails?|errors?)\s+with\b
+            .{0,160}?
+            \b(?:exit\s+(?:code\s+)?`?\d+`?|error\s+code\s+`?[A-Z][A-Z0-9_]+`?)
+            .{0,160}?
+            \binstead\s+of\b",
+        )
+        .expect("valid regex")
+    })
+}
+
 /// The exit-code change must also touch a contract surface the app cares
 /// about (machine output, an error code, or an open Editor).
 fn fix_exit_contract_marker() -> &'static Regex {
@@ -539,6 +555,7 @@ fn fix_contract_wording(text: &str) -> bool {
             && (format_signal().is_match(text) || editor_signal().is_match(text)))
         || (fix_reverse_exit_change_wording().is_match(text) && format_signal().is_match(text))
         || (fix_now_exit_wording().is_match(text) && fix_exit_contract_marker().is_match(text))
+        || fix_now_failure_wording().is_match(text)
         || (fix_output_change_wording().is_match(text) && format_signal().is_match(text))
         || script_output_wording().is_match(text)
         || strict_value_wording().is_match(text)
@@ -1393,6 +1410,126 @@ mod tests {
             .expect("dropping doctor JSON fields is an output-shape change");
         assert_eq!(doctor.reason, "behavior or output-shape change");
         assert_eq!(doctor.section, "Security");
+    }
+
+    const V1_4_0: &str = r#"## 1.4.0
+
+### Breaking changes
+
+- `unity pipeline install` and `unity pipeline upgrade` now install the `unity-pipeline` agent skill in the Unity project, in each agent's project folder such as `.claude/skills`, instead of in your home folder. Add `--install-global-skill` to install it in your home folder as before.
+- `unity pipeline install` and `unity pipeline upgrade` now fail when several Unity Editors are running and the command is not run from inside a project, even when only one of them needs the package or none does.
+- `unity close` and `unity projects close` now leave the Editor open and exit `6` when it has unsaved scenes or a Prefab Stage with edits, and list them. Pass `--save` to save the scenes and then close, or `--discard` to close without saving and print what was discarded. `--force` still works and implies `--discard`, and `--if-saved` still works.
+- `unity skill sync --format json` now reports `upToDate: false` on the run that removes a skill Unity lists as retired or first keeps a copy of one, and while such a removal waits for the CLI to confirm the skills list; those are listed in the new `removed` and `keptRetired` fields, and a waiting removal sets the new `retirePending` field.
+
+### Added
+
+- `unity command <name> --wait` waits for the work the command started, such as a compile or a test run, to finish through the domain reload, then prints its final status.
+- `unity wait ready` waits until the Editor is ready: not compiling, not reloading, and settled.
+- `unity docs --url` now returns `markdownUrl` for a page on docs.unity.com: the address of its Markdown version.
+- `unity editors --json` marks every entry with a boolean `installed`, so a script can tell an installed Editor from a downloadable release without checking for `location`.
+- `unity commands --format json` takes `--compact`, `--path` and `--depth`.
+- `unity self-update` now brings your Unity skills up to date once the new version is in place: it updates the copies it installed and removes the ones Unity lists as retired. With `--format json`, `data.skills` lists what changed.
+
+### Fixed
+
+- `unity command <name> --json` prints the bare result, as usual, when it had to retry during a domain reload, instead of the full response envelope.
+- `unity open --until-ready` now counts `--timeout` from the moment the command starts, not counting time spent answering its questions. A launch that stalls before the Editor starts fails with `OPEN_LAUNCH_TIMEOUT` (exit `10`) and names the step it was stuck in, instead of waiting forever.
+- `unity projects` now marks a registered project whose folder is gone. `--json` and `--format ndjson` rows carry `"missing": true`, the table adds "(missing)" after the name, and the row stays in the list until you remove it.
+- A command sent while the Editor's main thread is busy (a Play Mode switch, an import, a long save, a hidden dialog) now fails with `EDITOR_BUSY` (exit `17`) and says to check before running it again, instead of `COMMAND_FAILED` and a bug-report hint.
+- `unity license activate` no longer says "License activated." and exits `0` when the licensing client reports no license on this machine after the activation. It now exits `6` with the error code `NO_LICENSES_AVAILABLE` and points to `--serial`, `--floating` and `--file`.
+- `unity projects --limit` with a value that is not a positive whole number now fails with exit code `2` and the same error as `unity releases`, instead of warning and listing with the default.
+- `unity templates edit` and `unity templates create` now refuse a `--version` that is not a valid semantic version, a `--display-name` over 100 characters and a `--description` over 1000 characters (exit `2`, nothing written).
+
+### Security
+
+- `unity uninstall`, `unity editors prune --remove` and the old-version removal of `unity editors upgrade` now refuse a located Editor whose folder is not named for that Editor's own version or does not hold the Editor itself. `unity uninstall` and `unity editors prune --remove` fail with `UNINSTALL_UNSUPPORTED_LOCATION`.
+"#;
+
+    #[test]
+    fn v1_4_0_breaking_and_contract_entries_are_flagged() {
+        let parsed = parse_changelog(V1_4_0);
+
+        for needle in [
+            "leave the Editor open",
+            "several Unity Editors are running",
+            "install the unity-pipeline agent skill",
+            "retirePending",
+        ] {
+            let change = parsed
+                .breaking_changes
+                .iter()
+                .find(|change| change.text.contains(needle))
+                .unwrap_or_else(|| panic!("{needle} should be under Breaking changes"));
+            assert_eq!(change.reason, "section marked breaking");
+            assert_eq!(change.section, "Breaking changes");
+        }
+
+        for needle in [
+            "EDITOR_BUSY",
+            "OPEN_LAUNCH_TIMEOUT",
+            "NO_LICENSES_AVAILABLE",
+            "over 100 characters",
+            "bare result, as usual",
+        ] {
+            let change = parsed
+                .breaking_changes
+                .iter()
+                .find(|change| change.text.contains(needle))
+                .unwrap_or_else(|| panic!("{needle} should be flagged as a contract change"));
+            assert_eq!(change.reason, "behavior or output-shape change", "{needle}");
+        }
+
+        assert!(
+            !parsed
+                .breaking_changes
+                .iter()
+                .any(|change| change.text.contains("marks a registered project")),
+            "the additive projects `missing` marker is not a breaking change"
+        );
+    }
+
+    #[test]
+    fn v1_4_0_surface_and_new_codes_are_app_impact() {
+        let parsed = parse_changelog(V1_4_0);
+        let entries: Vec<&ChangelogEntry> = parsed
+            .sections
+            .iter()
+            .flat_map(|section| section.entries.iter())
+            .collect();
+
+        let docs = entries
+            .iter()
+            .find(|entry| entry.text.contains("markdownUrl"))
+            .expect("docs markdownUrl entry");
+        assert!(docs.app_impact);
+        assert_eq!(docs.docs_topic.as_deref(), Some("docs"));
+
+        let projects = entries
+            .iter()
+            .find(|entry| entry.text.contains("marks a registered project"))
+            .expect("projects missing entry");
+        assert!(projects.app_impact);
+        assert_eq!(projects.docs_topic.as_deref(), Some("projects"));
+
+        let editors = entries
+            .iter()
+            .find(|entry| entry.text.contains("boolean"))
+            .expect("editors installed entry");
+        assert!(editors.app_impact);
+        assert_eq!(editors.docs_topic.as_deref(), Some("editors"));
+
+        let busy = entries
+            .iter()
+            .find(|entry| entry.text.contains("EDITOR_BUSY"))
+            .expect("EDITOR_BUSY entry");
+        assert!(busy.app_impact, "a newly mapped error code is app surface");
+
+        let templates = entries
+            .iter()
+            .find(|entry| entry.text.contains("over 100 characters"))
+            .expect("templates limits entry");
+        assert!(templates.app_impact);
+        assert_eq!(templates.docs_topic.as_deref(), Some("templates create"));
     }
 
     #[test]

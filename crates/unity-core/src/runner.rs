@@ -23,7 +23,8 @@ use crate::versions::{
     validate_create_architecture, validate_docs_package, validate_docs_topic,
     validate_download_directory, validate_editor_version, validate_module_id, validate_output_dir,
     validate_package_id, validate_project_name, validate_project_path, validate_release_stream,
-    validate_template_id, validate_template_version, validate_update_channel,
+    validate_template_description, validate_template_display_name, validate_template_id,
+    validate_template_version, validate_update_channel,
 };
 
 /// The standard opt-out signal. The CLI's analytics/update callback adds a
@@ -1875,6 +1876,8 @@ fn templates_create_parts(options: &TemplateCreateOptions) -> Result<Vec<String>
     if display_name.is_empty() {
         return Err(UnityError::invalid_input("Enter a template display name."));
     }
+    validate_template_display_name(display_name)?;
+    validate_template_description(&options.description)?;
     validate_template_version(&options.version)?;
     let output_dir = validate_output_dir(&options.output_dir)?;
     let project = project.to_string_lossy().into_owned();
@@ -1918,6 +1921,8 @@ fn templates_pack_parts(options: &TemplatePackOptions) -> Result<Vec<String>, Un
                 "Enter a template display name, or clear the package id.",
             ));
         }
+        validate_template_display_name(&options.display_name)?;
+        validate_template_description(&options.description)?;
         validate_template_version(&options.version)?;
     }
 
@@ -3411,6 +3416,25 @@ mod tests {
             ..TemplateCreateOptions::default()
         };
         assert!(templates_create_parts(&options).is_err());
+
+        let valid = TemplateCreateOptions {
+            project_path: std::env::temp_dir().to_string_lossy().into_owned(),
+            name: "com.example.template.game".to_string(),
+            display_name: "Game".to_string(),
+            output_dir: std::env::temp_dir().to_string_lossy().into_owned(),
+            ..TemplateCreateOptions::default()
+        };
+        assert!(templates_create_parts(&valid).is_ok());
+        assert!(templates_create_parts(&TemplateCreateOptions {
+            display_name: "x".repeat(101),
+            ..valid.clone()
+        })
+        .is_err());
+        assert!(templates_create_parts(&TemplateCreateOptions {
+            description: "x".repeat(1001),
+            ..valid
+        })
+        .is_err());
     }
 
     #[test]

@@ -12,7 +12,7 @@ No webview, no Node toolchain, no HTML/JS layer. The release build is a single R
 binary that renders through iced's `wgpu` backend, with iced's `vello-cpu` software
 renderer kept as an automatic fallback when no usable GPU adapter is available.
 
-The Unity CLI is at `1.3.0` (stable). This app is built against its JSON envelope and
+The Unity CLI is at `1.4.0` (stable). This app is built against its JSON envelope and
 treats the CLI as the source of truth for every mutation.
 
 ## Download
@@ -144,7 +144,9 @@ update target.
   can be cleared from the list.
 - **Projects** — every project in the Hub registry, its Editor version and architecture,
   render pipeline, build target, cloud/VCS badges, an Open action, and a guarded upgrade
-  dialog. "Editor not installed" matches both version and architecture, and a target
+  dialog. A registered project whose folder is gone carries the CLI's 1.4.0 `missing`
+  marker as a Danger **Folder missing** badge and hides Open and Change version while
+  keeping Remove available. "Editor not installed" matches both version and architecture, and a target
   version with two builds is explained rather than silently resolved. Upgrades to Unity
   6.7 or later ask for the Cloud choice the CLI requires (No Cloud, New Cloud, or an
   existing project) and keep the dialog open with the error so a failed run can retry.
@@ -155,8 +157,9 @@ update target.
   the failed setup step.
 - **Templates** — browse `templates --brief` per installed Editor, filter core/custom and
   installed-only, inspect a template's render pipeline and packages, create a registered
-  template from a project, or pack a portable `.tgz`. Create and pack stream progress and
-  report the resulting path.
+  template from a project, or pack a portable `.tgz`. Create and pack stream progress,
+  validate the CLI's 100-character display-name and 1000-character description limits
+  locally, and report the resulting path.
 - **Processes** — one read-only row per running Editor, merging `status`,
   `editors running`, and `pipeline editors`: project, version, PID, port, state, phase,
   Play mode, frame count, Safe Mode, and blocking dialog, with copy and open-folder
@@ -190,10 +193,11 @@ update target.
   entry's backticked command or class is a docs candidate: **Docs** resolves
   `unity docs <topic> --url` (script reference by default; manual, CLI, Hub, Cloud, or a
   package via the advanced scope picker) and **Open docs** hands the resolved URL to your
-  browser only when you click. Ambiguous names open the CLI's search page, and a miss
-  keeps the entry readable with "No docs page found". An **Affects this app** toggle lists
-  only entries that mention a command, flag, error code or exit code this app actually
-  uses; its count comes from the same filtered entries.
+  browser only when you click. When the CLI returns 1.4.0's `markdownUrl`, **Open
+  Markdown** offers the page's Markdown address too. Ambiguous names open the CLI's
+  search page, and a miss keeps the entry readable with "No docs page found". An
+  **Affects this app** toggle lists only entries that mention a command, flag, error code
+  or exit code this app actually uses; its count comes from the same filtered entries.
 - **Diagnostics** — a read-only answer to "can this machine build?" from `unity doctor`,
   `unity env`, and the redacted `unity diagnose proxy|accelerator|update` reports.
   `unity doctor` runs only when you click **Run doctor**, because its credential
@@ -508,12 +512,15 @@ CLI beta.15 removed the `list` subcommands and deprecated a few flags, so the ad
 uses the current spellings: `unity projects --all`, `unity modules <version>`,
 `unity releases --offset`, and `unity install-modules --editor-version`.
 
-The adapter is aligned to CLI 1.3.0, with the 1.1.0, 1.2.0, and 1.3.0 changes below:
+The adapter is aligned to CLI 1.4.0, with the 1.1.0, 1.2.0, 1.3.0, and 1.4.0 changes below:
 
-- Exit code `17` (`UNAVAILABLE`) is mapped and retryable. Exit `18` is the CLI's
-  dialog signal (`AWAITING_INPUT`, `EDITOR_BLOCKED_BY_DIALOG`, or
-  `PROJECTS_CLOSE_BLOCKED_BY_DIALOG`); it wins over a streamed `EDITOR_TIMEOUT`
-  and offers "Answer the dialog", not an automatic retry.
+- Exit code `17` (`UNAVAILABLE`) is mapped and retryable. 1.4.0 also reports
+  `EDITOR_BUSY` under exit `17` when the Editor's main thread is busy; it maps to
+  Show status with guidance to check whether the operation already ran before
+  retrying. Exit `18` is the CLI's dialog signal (`AWAITING_INPUT`,
+  `EDITOR_BLOCKED_BY_DIALOG`, or `PROJECTS_CLOSE_BLOCKED_BY_DIALOG`); it wins
+  over a streamed `EDITOR_TIMEOUT` and offers "Answer the dialog", not an
+  automatic retry.
 - 1.1.0 moved many not-found failures from exit `6` to exit `11` (`editors verify`,
   `modules`, `install-modules`, `projects remove`, `templates info`, `open`). The
   adapter no longer turns a bare exit `11` into "release not found": it maps
@@ -557,7 +564,7 @@ The adapter is aligned to CLI 1.3.0, with the 1.1.0, 1.2.0, and 1.3.0 changes be
   as success, even when no result frame is written.
 - Error codes drive the remediation table in `unity-core` (`AUTH_ERROR`,
   `NETWORK_UNREACHABLE`, `VCS_PROVIDER_UNREACHABLE`, `INSTALL_LOCKED`,
-  `RELEASE_NOT_FOUND`, `EDITOR_UNREACHABLE`, `TIMEOUT`, `UNAVAILABLE`,
+  `RELEASE_NOT_FOUND`, `EDITOR_UNREACHABLE`, `TIMEOUT`, `EDITOR_BUSY`, `UNAVAILABLE`,
   `STATUS_SAFE_MODE`, `AWAITING_INPUT`, `EDITOR_BLOCKED_BY_DIALOG`,
   `PROJECTS_CLOSE_BLOCKED_BY_DIALOG`, `INVALID_COMMAND_ARGS`,
   `EDITOR_NOT_INSTALLED`, `NOT_A_PROJECT`, `PROJECTS_REMOVE_NOT_FOUND`,
@@ -579,8 +586,9 @@ The adapter is aligned to CLI 1.3.0, with the 1.1.0, 1.2.0, and 1.3.0 changes be
   commands, and `unity completion` now returns a JSON envelope under a machine format. The
   app always requests JSON and never calls `completion`, so neither change affects it.
 - `unity commands --format json` gives every command a `path` and reports
-  `data.schemaVersion`; 1.3.0 is still schema `1`. The ignored live suite asserts both the
-  registered paths and the schema major before a CLI bump.
+  `data.schemaVersion`; 1.4.0 is still schema `1` with 54 top-level commands
+  (`wait` is new). The ignored live suite asserts both the registered paths and
+  the schema major before a CLI bump.
 - 1.0.0 adds `unity close --if-saved` and `unity install --headless`; neither is wired into
   the UI yet. See [`docs/unity-cli-1.0-upgrade.md`](docs/unity-cli-1.0-upgrade.md) and
   [`docs/unity-cli-1.0.1-upgrade.md`](docs/unity-cli-1.0.1-upgrade.md).
@@ -602,6 +610,12 @@ The adapter is aligned to CLI 1.3.0, with the 1.1.0, 1.2.0, and 1.3.0 changes be
   but not wired. 1.3.0's CI container workflow, cloud-build `--dry-run`, doctor
   network check, and `plugin update` alias are tracked but not wired. See
   [`docs/unity-cli-1.3.0-upgrade.md`](docs/unity-cli-1.3.0-upgrade.md).
+- The adapter is aligned to 1.4.0 for `EDITOR_BUSY` and the new stable codes,
+  the template display-name/description limits, the `projects` `missing` marker,
+  and `docs --url` `markdownUrl`. Close/unsaved-work handling, `wait ready` /
+  `wait operation`, `command --wait`, `docs --content`, Build, Cloud Build,
+  Pipeline Automation, plugin MCP, Publish, Bug, and VCS additions are recorded
+  but not wired. See [`docs/unity-cli-1.4.0-upgrade.md`](docs/unity-cli-1.4.0-upgrade.md).
 
 Resolution order for the binary:
 
@@ -671,15 +685,17 @@ Resolution order for the binary:
   replaced at build time with a passthrough `AppRun` that exports nothing.
 - New projects always pass `--no-cloud`; Cloud and VCS linking are not offered in this
   version, and the app never collects a Git token.
-- Template create/pack forms validate the package id and destination before running, and
-  refuse a destination inside the source project. Replacing an existing archive or
-  template requires an explicit confirmation.
+- Template create/pack forms validate the package id, destination, and CLI 1.4.0
+  metadata limits (display name 100 characters, description 1000) before running,
+  and refuse a destination inside the source project. Replacing an existing archive
+  or template requires an explicit confirmation.
 - No credentials are read, stored, or forwarded. The app never passes
   `--insecure-storage` to `unity auth login`, so a CLI 1.0.x sign-in either uses the
   system credential store or reports that no store is available. Changelog Markdown is
   displayed as plain text, never interpreted. Docs lookups always use `unity docs --url`;
-  the app never lets the CLI open a browser, and the resolved HTTP(S) link reaches the OS
-  opener only from an explicit **Open docs** click. Diagnostics copies are support-safe:
+  the app never lets the CLI open a browser, and the resolved HTTP(S) URL (and optional
+  `markdownUrl`) reaches the OS opener only from an explicit **Open docs** or **Open
+  Markdown** click. Diagnostics copies are support-safe:
   the doctor raw report masks known secret fields and URL user-info, and `unity diagnose`
   text is the CLI's own redacted report.
 - Diagnostics clipboard writes use the OS clipboard and report its real result. A failed
@@ -693,7 +709,8 @@ Resolution order for the binary:
 - Project upgrades are restricted to installed Editors.
 - Changelog breaking flags are heuristics over English release notes, not a guarantee.
 - Docs links depend on the CLI's documentation index; a lookup that cannot resolve a
-  page leaves the entry readable with a quiet message.
+  page leaves the entry readable with a quiet message. A `markdownUrl` is offered as
+  Open Markdown when returned; an in-app Markdown docs view (`docs --content`) is not built.
 - Jobs are not persisted across app restarts; closing the window cancels them.
 - Notification history is session-only; there are no OS-level notifications.
 - Only one job may run at a time.
@@ -716,6 +733,6 @@ Resolution order for the binary:
 - Changelog: [`docs/changelog.md`](docs/changelog.md)
 - Historical iced design spec: [`docs/superpowers/specs/2026-10-31-unity-rust-hub-iced-design.md`](docs/superpowers/specs/2026-10-31-unity-rust-hub-iced-design.md)
 - Historical implementation plan: [`docs/superpowers/plans/2026-10-31-unity-rust-hub-iced.md`](docs/superpowers/plans/2026-10-31-unity-rust-hub-iced.md)
-- Unity CLI upgrade audits: [1.3.0](docs/unity-cli-1.3.0-upgrade.md), [1.2.0](docs/unity-cli-1.2.0-upgrade.md), [1.1.0](docs/unity-cli-1.1.0-upgrade.md), [1.0.1](docs/unity-cli-1.0.1-upgrade.md), [1.0](docs/unity-cli-1.0-upgrade.md)
+- Unity CLI upgrade audits: [1.4.0](docs/unity-cli-1.4.0-upgrade.md), [1.3.0](docs/unity-cli-1.3.0-upgrade.md), [1.2.0](docs/unity-cli-1.2.0-upgrade.md), [1.1.0](docs/unity-cli-1.1.0-upgrade.md), [1.0.1](docs/unity-cli-1.0.1-upgrade.md), [1.0](docs/unity-cli-1.0-upgrade.md)
 - Unity CLI reference: <https://docs.unity.com/en-us/unity-cli/unity-cli-reference>
 - Unity CLI release notes: <https://docs.unity.com/en-us/unity-cli/release-notes>

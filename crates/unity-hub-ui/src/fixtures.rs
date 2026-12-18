@@ -144,6 +144,10 @@ pub fn all() -> Vec<Fixture> {
             view_model: projects_error(),
         },
         Fixture {
+            name: "Projects · missing folder",
+            view_model: projects_missing_folder(),
+        },
+        Fixture {
             name: "Templates",
             view_model: templates(),
         },
@@ -1753,6 +1757,7 @@ fn projects() -> ViewModel {
                     short_path: "…/Games/Orbital".to_string(),
                     modified: "Oct 31, 2026".to_string(),
                     is_favorite: true,
+                    missing: false,
                     badges: vec![BadgeVm {
                         label: "Unity Cloud".to_string(),
                         tone: Tone::Info,
@@ -1768,6 +1773,7 @@ fn projects() -> ViewModel {
                     short_path: "…/Tools/LevelKit".to_string(),
                     modified: "Sep 12, 2026".to_string(),
                     is_favorite: false,
+                    missing: false,
                     badges: vec![BadgeVm {
                         label: "Editor not installed".to_string(),
                         tone: Tone::Warning,
@@ -1787,6 +1793,7 @@ fn projects() -> ViewModel {
                     short_path: "…\\RoomBattleMultiplayer".to_string(),
                     modified: "Dec 4, 2026".to_string(),
                     is_favorite: false,
+                    missing: false,
                     badges: vec![
                         BadgeVm {
                             label: "Unity Cloud".to_string(),
@@ -1801,6 +1808,31 @@ fn projects() -> ViewModel {
             ]),
         }),
     )
+}
+
+fn projects_missing_folder() -> ViewModel {
+    let mut vm = projects();
+    if let PageVm::Projects(projects) = &mut vm.page {
+        projects.total_count = 1;
+        projects.visible_count = 1;
+        projects.projects = LoadState::Ready(vec![ProjectRowVm {
+            path: "/home/ada/Games/MovedGame".to_string(),
+            title: "MovedGame".to_string(),
+            version: "6000.1.1f1".to_string(),
+            architecture: "arm64".to_string(),
+            pipeline: None,
+            build_target: "—".to_string(),
+            short_path: "…/Games/MovedGame".to_string(),
+            modified: "Nov 2, 2026".to_string(),
+            is_favorite: false,
+            missing: true,
+            badges: vec![BadgeVm {
+                label: "Folder missing".to_string(),
+                tone: Tone::Danger,
+            }],
+        }]);
+    }
+    vm
 }
 
 fn projects_loading() -> ViewModel {
@@ -2565,6 +2597,7 @@ fn changelog_data() -> ChangelogDataVm {
                         EntryDocsVm::Ready {
                             topic: "MonoBehaviour.Start".to_string(),
                             url: "https://docs.unity3d.com/6000.3/Documentation/ScriptReference/MonoBehaviour.Start.html".to_string(),
+                            markdown_url: Some("https://docs.unity3d.com/6000.3/Documentation/ScriptReference/MonoBehaviour.Start.md".to_string()),
                             search: false,
                         },
                     ),
@@ -2670,6 +2703,10 @@ fn changelog_docs_action() -> ViewModel {
                 topic: "MonoBehaviour.Start".to_string(),
                 url: "https://docs.unity3d.com/6000.3/Documentation/ScriptReference/MonoBehaviour.Start.html"
                     .to_string(),
+                markdown_url: Some(
+                    "https://docs.unity3d.com/6000.3/Documentation/ScriptReference/MonoBehaviour.Start.md"
+                        .to_string(),
+                ),
                 search: true,
             };
         }
@@ -3667,6 +3704,7 @@ mod tests {
             "Projects · loading",
             "Projects · empty",
             "Projects · error",
+            "Projects · missing folder",
             "Templates",
             "Templates · loading",
             "Templates · empty",

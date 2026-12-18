@@ -233,13 +233,17 @@ fixture when a new state needs review.
   folder picker and registers the chosen folder with `unity projects add`.
 - Loading, error, no projects registered, no matching projects, populated table.
 - Each row names its Editor version and architecture (when the CLI reports one).
-- Badges: Unity Cloud, VCS, Editor not installed, local project; favorites are
-  the star toggle beside the title (CLI pin/unpin), not a badge.
+- Badges: Folder missing, Unity Cloud, VCS, Editor not installed, local project;
+  favorites are the star toggle beside the title (CLI pin/unpin), not a badge.
+  "Folder missing" comes from the CLI's 1.4.0 `missing` marker and uses Danger;
+  Open and Change version are hidden while the row can still be removed.
   "Editor not installed" matches both version and architecture; an older row
   with no architecture falls back to a version match.
 - Pipeline badge or empty, long title, long path, modified date.
 - Row actions: favorite star, Open, Change version, Remove (confirmation modal;
-  files on disk are untouched).
+  files on disk are untouched); a missing-folder row keeps only favorite and Remove.
+- Gallery fixture: `Projects · missing folder` covers the Danger badge and reduced
+  action set.
 
 ### Templates
 
@@ -247,6 +251,10 @@ fixture when a new state needs review.
 - Loading, empty filter, error-with-retry, no-Editor, and CLI-missing states.
 - Row: display name, package id, render pipeline, version, status.
 - Detail: description, versions, installed state, packages.
+- Authoring form validation matches CLI 1.4.0 before submission: package id,
+  optional SemVer version, display name at most 100 characters, description at
+  most 1000 characters; invalid fields keep the submit action disabled and list
+  the reason.
 
 ### Processes
 
@@ -360,8 +368,10 @@ fixture when a new state needs review.
 - Section cards for Removed/Changed/Added/Fixed/Security/Other. When the filter
   is on, only impactful entries render and an empty filter shows a quiet notice.
 - Per-entry docs line: lookup action, "Finding docs…", resolved URL with an
-  Open docs action (search results carry a Search badge), "No docs page found",
-  and a quiet failure message. The entry text always stays visible.
+  Open docs action and, when the CLI returns 1.4.0's `markdownUrl`, an Open
+  Markdown action (search results carry a Search badge), "No docs page found",
+  and a quiet failure message. Both URLs pass the same HTTP(S) safety filter.
+  The entry text always stays visible.
 - Long section with truncation note.
 - Raw Markdown toggle: idle, loading, loaded, error. Entry text and the raw
   Markdown stay plain, selectable text, never interpreted; rendering them through
@@ -476,11 +486,15 @@ The adapter side is `unity-core::changelog` plus `unity-core::docs`:
   an unknown subtree and returns `None`, so `pipeline automation` never counts
   as the app's `pipeline editors` / `cloud-build` surface. `CLI_CODES` lists
   recognised codes that have no dedicated remediation (`DEPRECATED_USAGE` and
-  `PREFLIGHT_PARTIAL` since 1.2.0); `ERROR_CODES` is the remediated subset.
+  `PREFLIGHT_PARTIAL` since 1.2.0; `NO_LICENSES_AVAILABLE`,
+  `OPEN_LAUNCH_TIMEOUT`, `UNINSTALL_UNSUPPORTED_LOCATION`,
+  `INSTALL_MODULE_UNVERIFIED`, and `UVCS_DRY_RUN_REQUIRES_CLOUD_LINK` since
+  1.4.0); `ERROR_CODES` is the remediated subset.
 - `UnityCli::docs_spec` always passes `--url`, so the CLI never opens a
   browser. `--manual`, `--cli`, `--hub`, `--cloud`, and `--package <name>` are
   optional scopes; no scope means the script reference. A search URL is a
-  normal `Ready` result with `search: true`.
+  normal `Ready` result with `search: true`; `DocsPage.markdown_url` carries a
+  safe `markdownUrl` when the CLI returns one.
 - Resolved URLs are cached for the session by topic + loaded changelog version
   + resolved scope. A `DOCS_NOT_FOUND` answer maps to `Missing`; any other error
   maps to `Failed`. Lookups run on the serialized reader worker and never block
@@ -908,8 +922,8 @@ Resolution order in `unity-core::errors::remediation_for`:
    `VCS_PROVIDER_UNREACHABLE`, and `AUTOMATION_SERVER_ERROR` → Retry (the
    automation hint forbids replaying a start or trigger); `INSTALL_LOCKED`, `TIMEOUT`,
    `EDITOR_TIMEOUT` → Retry; `RELEASE_NOT_FOUND` → Pick another version;
-   `EDITOR_UNREACHABLE` → Open a project; `UNAVAILABLE` / `STATUS_SAFE_MODE` →
-   Show status; `AWAITING_INPUT` / `EDITOR_BLOCKED_BY_DIALOG` /
+   `EDITOR_UNREACHABLE` → Open a project; `EDITOR_BUSY` / `UNAVAILABLE` /
+   `STATUS_SAFE_MODE` → Show status; `AWAITING_INPUT` / `EDITOR_BLOCKED_BY_DIALOG` /
    `PROJECTS_CLOSE_BLOCKED_BY_DIALOG` → Answer the Editor dialog;
    `INVALID_COMMAND_ARGS` → Show the command and name the proxy/PAC variable;
    when the CLI does not repeat the invocation, the adapter attaches the exact
@@ -934,8 +948,11 @@ Retry is a controller-side target, not a closure in the view model:
 
 - `UnityError::is_blocked_by_dialog()` keys on exit `18` or the three dialog
   codes. `close_editor_spec` / `close_project_spec` exist in the adapter but no
-  Processes flow wires them yet; when it lands, `--force` is a separate explicit
-  confirmation and a dialog-blocked close or command never offers Retry.
+  Processes flow wires them yet; when it lands, 1.4.0's default no-force close
+  leaves the Editor open on unsaved scenes or Prefab Stage edits (exit `6`),
+  while `--force` still implies `--discard`. The dialog must offer explicit
+  Save, Discard, and Keep open choices, never add `--force` on its own, and a
+  dialog-blocked or unsaved-work close never offers Retry.
 
 - The controller keeps `retry_targets` keyed by the stable read id carried in
   `ErrorActionKind::Retry("read:…")`. Parameterised reads (`modules`,

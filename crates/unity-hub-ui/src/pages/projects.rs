@@ -254,6 +254,28 @@ fn project_row(project: &ProjectRowVm, project_width: f32) -> Element<'_, UiActi
         value.boxed()
     };
 
+    let mut actions = row![space().width(Fill)].spacing(8).align_y(Center);
+    if !project.missing {
+        actions = actions
+            .push(
+                button("Change version", ButtonKind::Secondary)
+                    .on_press(UiAction::OpenProjectUpgrade(project.path.clone()))
+                    .padding(components::COMPACT)
+                    .boxed(),
+            )
+            .push(
+                icon_button(icons::PLAY, "Open", ButtonKind::Primary)
+                    .on_press(UiAction::OpenProject(project.path.clone()))
+                    .padding(components::COMPACT)
+                    .boxed(),
+            );
+    }
+    actions = actions.push(action_tooltip(
+        icon_only(icons::TRASH, ButtonKind::Ghost).style(theme::button_danger_ghost),
+        "Remove project",
+        Some(UiAction::OpenProjectRemove(project.path.clone())),
+    ));
+
     list_row(columns(
         project_width,
         name.boxed(),
@@ -265,22 +287,6 @@ fn project_row(project: &ProjectRowVm, project_width: f32) -> Element<'_, UiActi
             .width(Fill)
             .style(theme::faint_text)
             .into(),
-        row![
-            space().width(Fill),
-            button("Change version", ButtonKind::Secondary)
-                .on_press(UiAction::OpenProjectUpgrade(project.path.clone()))
-                .padding(components::COMPACT),
-            icon_button(icons::PLAY, "Open", ButtonKind::Primary)
-                .on_press(UiAction::OpenProject(project.path.clone()))
-                .padding(components::COMPACT),
-            action_tooltip(
-                icon_only(icons::TRASH, ButtonKind::Ghost).style(theme::button_danger_ghost),
-                "Remove project",
-                Some(UiAction::OpenProjectRemove(project.path.clone())),
-            ),
-        ]
-        .spacing(8)
-        .align_y(Center)
-        .boxed(),
+        actions.boxed(),
     ))
 }

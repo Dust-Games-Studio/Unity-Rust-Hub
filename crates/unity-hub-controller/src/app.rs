@@ -28,7 +28,7 @@ use unity_core::versions::{
     validate_archive_path, validate_cloud_project, validate_gh_skill_agent,
     validate_gh_skill_token, validate_gh_skill_version, validate_github_repository,
     validate_output_dir, validate_package_id, validate_project_name, validate_project_path,
-    validate_template_version,
+    validate_template_description, validate_template_display_name, validate_template_version,
 };
 use unity_core::{
     AuthState, CommandSpec, DiagnoseTopic as CliDiagnose, DoctorRead, EditorVerifyRead,
@@ -4016,6 +4016,11 @@ impl App {
         }
         if state.form.display_name.trim().is_empty() {
             issues.push("Enter a template display name.".to_string());
+        } else if let Err(error) = validate_template_display_name(&state.form.display_name) {
+            issues.push(error.message);
+        }
+        if let Err(error) = validate_template_description(&state.form.description) {
+            issues.push(error.message);
         }
         if !state.form.version.trim().is_empty() {
             if let Err(error) = validate_template_version(&state.form.version) {
@@ -6953,6 +6958,7 @@ impl App {
             return EntryDocsVm::Ready {
                 topic: page.topic.clone(),
                 url: page.url.clone(),
+                markdown_url: page.markdown_url.clone(),
                 search: page.search,
             };
         }
@@ -9057,6 +9063,12 @@ fn architecture_options(selected: Option<&str>) -> Vec<ArchitectureOptionVm> {
 
 fn project_row_vm(project: &Project, installed: &HashSet<(&str, &str)>) -> ProjectRowVm {
     let mut badges = Vec::new();
+    if project.missing {
+        badges.push(BadgeVm {
+            label: "Folder missing".to_string(),
+            tone: Tone::Danger,
+        });
+    }
     if project.cloud_enabled {
         badges.push(BadgeVm {
             label: "Unity Cloud".to_string(),
@@ -9097,6 +9109,7 @@ fn project_row_vm(project: &Project, installed: &HashSet<(&str, &str)>) -> Proje
         short_path: short_path(&project.path, 30).into_owned(),
         modified: format_epoch_millis(project.last_modified),
         is_favorite: project.is_favorite,
+        missing: project.missing,
         badges,
     }
 }
@@ -9403,6 +9416,16 @@ mod tests {
             &HashSet::new(),
         );
         assert!(!row.is_favorite);
+    }
+
+    #[test]
+    fn missing_projects_get_a_danger_badge_and_keep_the_row() {
+        let mut missing = project("Moved", "/games/moved", "6000.1.1f1");
+        missing.missing = true;
+        let row = project_row_vm(&missing, &HashSet::new());
+        assert!(row.missing);
+        assert_eq!(row.badges[0].label, "Folder missing");
+        assert_eq!(row.badges[0].tone, Tone::Danger);
     }
 
     fn kind_for_program(program: &str) -> ToolKind {
@@ -12914,6 +12937,9 @@ mod tests {
             DocsPage {
                 topic: "install-modules".to_string(),
                 url: "https://docs.unity3d.com/Manual/EditorCommandLineArguments.html".to_string(),
+                markdown_url: Some(
+                    "https://docs.unity3d.com/Manual/EditorCommandLineArguments.md".to_string(),
+                ),
                 search: false,
             },
         );
@@ -12942,7 +12968,11 @@ mod tests {
 
         assert!(matches!(
             &entries[0].docs,
-            EntryDocsVm::Ready { url, search: false, .. } if url.contains("EditorCommandLineArguments")
+            EntryDocsVm::Ready { url, markdown_url, search: false, .. }
+                if url.contains("EditorCommandLineArguments")
+                    && markdown_url
+                        .as_deref()
+                        .is_some_and(|url| url.ends_with(".md"))
         ));
         assert!(matches!(
             &entries[1].docs,
@@ -13150,6 +13180,7 @@ mod tests {
             DocsPage {
                 topic: "install-modules".to_string(),
                 url: "https://docs.unity3d.com/old.html".to_string(),
+                markdown_url: None,
                 search: false,
             },
         );

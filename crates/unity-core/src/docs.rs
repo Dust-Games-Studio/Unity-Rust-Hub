@@ -77,12 +77,21 @@ impl DocsLookup {
 pub struct DocsPage {
     pub topic: String,
     pub url: String,
+    /// 1.4.0: the page's Markdown version on docs.unity.com, when the CLI
+    /// returns one. Only an HTTP(S) URL is kept; package manuals and search
+    /// pages have none.
+    pub markdown_url: Option<String>,
     /// The CLI resolved ownership ambiguously and returned a search page.
     pub search: bool,
 }
 
 impl DocsPage {
-    fn new(topic: &str, url: String, search: bool) -> Result<Self, UnityError> {
+    fn new(
+        topic: &str,
+        url: String,
+        markdown_url: Option<String>,
+        search: bool,
+    ) -> Result<Self, UnityError> {
         let url = url.trim().to_string();
         if url.is_empty() {
             return Err(not_found(topic));
@@ -94,9 +103,14 @@ impl DocsPage {
             )
             .with_detail(format!("Refused URL: {url}")));
         }
+        let markdown_url = markdown_url
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .filter(|value| is_safe_docs_url(value));
         Ok(Self {
             topic: topic.to_string(),
             url,
+            markdown_url,
             search,
         })
     }
@@ -139,7 +153,39 @@ pub fn docs_page_from_data(data: Option<Value>, topic: &str) -> Result<DocsPage,
     let Some((url, search)) = find_url(&data, 0) else {
         return Err(not_found(topic));
     };
-    DocsPage::new(topic, url, search)
+    let markdown_url = find_markdown_url(&data, 0);
+    DocsPage::new(topic, url, markdown_url, search)
+}
+
+/// Finds the 1.4.0 `markdownUrl` field, including in the nested shapes older
+/// answers may wrap around it. The URL-safety policy is applied by `DocsPage`.
+fn find_markdown_url(value: &Value, depth: usize) -> Option<String> {
+    if depth > 3 {
+        return None;
+    }
+    match value {
+        Value::Object(object) => {
+            for key in ["markdownUrl", "markdown_url"] {
+                if let Some(Value::String(url)) = object.get(key) {
+                    if !url.trim().is_empty() {
+                        return Some(url.clone());
+                    }
+                }
+            }
+            for key in ["result", "page", "data", "documentation"] {
+                if let Some(nested) = object.get(key) {
+                    if let Some(url) = find_markdown_url(nested, depth + 1) {
+                        return Some(url);
+                    }
+                }
+            }
+            None
+        }
+        Value::Array(items) => items
+            .first()
+            .and_then(|item| find_markdown_url(item, depth + 1)),
+        _ => None,
+    }
 }
 
 fn find_url(value: &Value, depth: usize) -> Option<(String, bool)> {
@@ -235,6 +281,33 @@ mod tests {
         assert_eq!(page.topic, "MonoBehaviour.Start");
         assert!(!page.search);
         assert!(page.url.contains("MonoBehaviour.Start.html"));
+        assert_eq!(page.markdown_url, None);
+    }
+
+    #[test]
+    fn parses_the_markdown_url_only_when_it_is_a_safe_http_link() {
+        let page = docs_page_from_data(
+            Some(json!({
+                "url": "https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/monobehaviour/start",
+                "markdownUrl": "https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/monobehaviour/start.md"
+            })),
+            "MonoBehaviour.Start",
+        )
+        .unwrap();
+        assert_eq!(
+            page.markdown_url.as_deref(),
+            Some("https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/monobehaviour/start.md")
+        );
+
+        let page = docs_page_from_data(
+            Some(json!({
+                "url": "https://docs.unity.com/en-us/engine/6000.7/manual/index",
+                "markdownUrl": "file:///etc/passwd"
+            })),
+            "Index",
+        )
+        .unwrap();
+        assert_eq!(page.markdown_url, None);
     }
 
     #[test]
